@@ -213,6 +213,8 @@ python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> \
 
 **Mandatory — final carrier-receipt review**: run the review in [`executor-base.md`](../../references/executor-base.md) §3 Checkpoints against the retained page jobs, deck shape language, motif, resource roles, and geometry signatures; a repair reruns this checker once.
 
+**Deterministic Visual & Anti-Slop Lint (Mandatory)**: run [`slide-lint`](../stages/slide-lint.md) (`python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path> --quick-generate`) after the final check passes; clear all `Floor` and unresolved `Reflex` hits before export.
+
 **Notes** (when enabled): load [`executor-notes.md`](../../references/executor-notes.md) after the passing check, validate a frozen script or pre-SVG narration without regenerating it or otherwise generate `notes/total.md` from the final roster, then split:
 
 ```bash

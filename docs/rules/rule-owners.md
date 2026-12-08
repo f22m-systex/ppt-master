@@ -22,6 +22,7 @@
 | R14 | Motion is authored as page states (two pages for a continuous action) while pages are written; effects, pairing, order, and timing are post-processing; a §IX Motion suggestion never activates the custom stage | Execution side: `references/executor-base.md` §1 Default paragraph; recall: `references/animations.md` capability menu + §2.1 | `references/executor-image.md`, `workflows/generate-pptx.md` Step 6, `workflows/profiles/quick-generate.md` §1 (Quick's own discovery table stays), `workflows/stages/customize-animations.md` When to Run |
 | R15 | Animation delay defaults, stagger, and beat/click-group timing | `scripts/docs/pptx-animations.md` §8 | `references/animations.md` §2 (minimal authoring contract), `docs/animations.md`, `docs/zh/animations.md` (field pointers) |
 | R16 | Narration provider selection and audio-only execution; OpenAI protocol, credentials, timeouts, and transcript validation | Procedure: `workflows/stages/generate-audio.md` Steps 2–5; tool contract: `scripts/docs/narration.md` OpenAI Realtime narration | `docs/audio-narration.md`, `docs/zh/audio-narration.md`, `scripts/README.md`, `scripts/docs/svg-pipeline.md`, `scripts/docs/troubleshooting.md`, `.env.example` |
+| R17 | Deterministic Floor / Reflex / Finish visual & anti-slop lint gate and logged Reflex overrides | `workflows/stages/slide-lint.md` | `workflows/generate-pptx.md` Step 6, `workflows/profiles/quick-generate.md` §4, `workflows/stages/visual-review.md` |
 
 ## 2. Planning-side rules (Default)
 
