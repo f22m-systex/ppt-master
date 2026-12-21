@@ -21,9 +21,11 @@ import hashlib
 import os
 import stat
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Sequence
+
+from slide_roster import discover_slide_svgs
 
 
 class SvgWriteConflict(ValueError):
@@ -48,6 +50,28 @@ def reject_svg_symlinks(path: Path) -> None:
     for part in (*reversed(path.parents), path):
         if part.is_symlink() or _is_junction(part):
             raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
+
+
+def select_svg_pages(project: Path, pages: Sequence[str | Path]) -> list[Path]:
+    """Select project slides in roster order before guarded expansion."""
+    reject_svg_symlinks(project)
+    project = project.resolve()
+    if project.is_file():
+        if pages or project.parent.name != "svg_output" or project.suffix != ".svg":
+            raise ValueError("Select a project or one <project>/svg_output/*.svg")
+        return [project]
+    directory = project / "svg_output"
+    reject_svg_symlinks(directory)
+    roster = discover_slide_svgs(directory)
+    selected = set()
+    for page in map(Path, pages):
+        candidate = (directory if page.parent == Path(".") else project) / page
+        if candidate not in roster:
+            raise ValueError(f"Select a slide in {directory}: {page}")
+        selected.add(candidate)
+    if not roster:
+        raise ValueError(f"No slides in {directory}")
+    return [page for page in roster if not selected or page in selected]
 
 
 @contextmanager
@@ -76,8 +100,8 @@ def _publication_lock(directory: Path) -> Iterator[None]:
             os.close(descriptor)
 
 
-def guarded_svg_replace(path: Path, expected_digest: str, payload: bytes) -> None:
-    """Publish a sibling temporary file only if the source SHA-256 still matches."""
+@contextmanager
+def _stage_svg(path: Path, payload: bytes) -> Iterator[Path]:
     reject_svg_symlinks(path)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     temporary = Path(name)
@@ -86,15 +110,68 @@ def guarded_svg_replace(path: Path, expected_digest: str, payload: bytes) -> Non
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        with _publication_lock(path.parent):
-            reject_svg_symlinks(path)
-            try:
-                temporary.chmod(stat.S_IMODE(path.stat().st_mode))
-                current = hashlib.sha256(path.read_bytes()).hexdigest()
-            except FileNotFoundError as exc:
-                raise SvgWriteConflict(f"{path} disappeared. Reload the SVG and retry.") from exc
-            if current != expected_digest:
-                raise SvgWriteConflict(f"{path} changed on disk. Reload the SVG and retry.")
-            os.replace(temporary, path)
+        yield temporary
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _require_current(path: Path, expected_digest: str) -> int:
+    reject_svg_symlinks(path)
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+        current = hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError as exc:
+        raise SvgWriteConflict(f"{path} disappeared. Reload the SVG and retry.") from exc
+    if current != expected_digest:
+        raise SvgWriteConflict(f"{path} changed on disk. Reload the SVG and retry.")
+    return mode
+
+
+def _publish_staged(path: Path, expected_digest: str, temporary: Path) -> None:
+    temporary.chmod(_require_current(path, expected_digest))
+    os.replace(temporary, path)
+
+
+def guarded_svg_replace(path: Path, expected_digest: str, payload: bytes) -> None:
+    """Publish a sibling temporary file only if the source SHA-256 still matches."""
+    with _stage_svg(path, payload) as temporary, _publication_lock(path.parent):
+        _publish_staged(path, expected_digest, temporary)
+
+
+def guarded_svg_batch(plans: list[tuple[Path, bytes, bytes]]) -> None:
+    """Publish (path, original, replacement) siblings under one lock with guarded rollback."""
+    if not plans:
+        return
+    if len(plans) == 1:
+        path, original, replacement = plans[0]
+        guarded_svg_replace(path, hashlib.sha256(original).hexdigest(), replacement)
+        return
+    directory = plans[0][0].parent
+    with ExitStack() as stack:
+        pending = []
+        for path, original, replacement in plans:
+            if path.parent != directory:
+                raise ValueError("A batch of SVG writes must share one directory")
+            staged = stack.enter_context(_stage_svg(path, replacement))
+            backup = stack.enter_context(_stage_svg(path, original))
+            pending.append(((path, hashlib.sha256(original).hexdigest(), staged),
+                            (path, hashlib.sha256(replacement).hexdigest(), backup)))
+
+        with _publication_lock(directory):
+            for (path, digest, _), _backup in pending:
+                _require_current(path, digest)
+            published = []
+            try:
+                for change, restore in pending:
+                    _publish_staged(*change)
+                    published.append(restore)
+            except (OSError, SvgWriteConflict) as failure:
+                errors = []
+                for restore in reversed(published):
+                    try:
+                        _publish_staged(*restore)
+                    except (OSError, SvgWriteConflict) as exc:
+                        errors.append(f"{restore[0]}: {exc}")
+                if errors:
+                    raise SvgWriteConflict(f"{failure}. Incomplete rollback: {' | '.join(errors)}") from failure
+                raise

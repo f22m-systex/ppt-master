@@ -12,7 +12,9 @@
       "skills/ppt-master/templates/tables/tables_index.json",
       "skills/ppt-master/templates/schemas/*.json"
     ],
-    "exclude": [],
+    "exclude": [
+      "skills/ppt-master/templates/local/**/*.md"
+    ],
     "max_tokens": 555000
   },
   "file_budgets": {
@@ -53,7 +55,7 @@
     "skills/ppt-master/references/canvas-formats.md": 1250,
     "skills/ppt-master/workflows/routing.md": 3000,
     "skills/ppt-master/references/artifact-ownership.md": 4500,
-    "skills/ppt-master/workflows/governance/failure-recovery.md": 2750,
+    "skills/ppt-master/workflows/governance/failure-recovery.md": 3000,
     "skills/ppt-master/workflows/stages/resume-execute.md": 1750,
     "skills/ppt-master/workflows/stages/refine-spec.md": 1500,
     "skills/ppt-master/workflows/stages/verify-charts.md": 2500,
@@ -189,7 +191,7 @@
       "max_tokens": 14000
     },
     "route.generate.planning": {
-      "description": "Generate-PPTX planning through Strategist, including the fixed capability-decision batch, complete Chart/Table and shared image/shape/structure expression vocabularies (read-only execution awareness), and a conservative audit envelope for only the exact custom bases selected afterward; schemas and optional scaffolds are tool-consumed.",
+      "description": "Strategist planning includes the fixed capability batch, complete Chart/Table vocabularies and shared image/shape/structure vocabularies for execution awareness. The audit reserves the selected custom bases and counts all of native-data-interface.md for the conditional Native-ready check of §2. Tools consume schemas and optional scaffolds.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -198,6 +200,7 @@
         "skills/ppt-master/workflows/generate-pptx.md",
         "skills/ppt-master/references/strategist.md",
         "skills/ppt-master/references/plan-core.md",
+        "skills/ppt-master/references/native-data-interface.md",
         "skills/ppt-master/references/strategist-image.md",
         "skills/ppt-master/references/canvas-formats.md",
         "skills/ppt-master/templates/design_spec_reference.md",
@@ -1176,7 +1179,7 @@
       "max_tokens": 125000
     },
     "stage.generate.executor.chart": {
-      "description": "Conditional value-driven chart execution rules.",
+      "description": "Resident Executor rules for value-driven charts.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-chart.md"
@@ -1184,7 +1187,7 @@
       "max_tokens": 3500
     },
     "stage.generate.executor.visualization": {
-      "description": "Conditional selected visualization-reference resolution and flexible page-local adaptation rules.",
+      "description": "Resident Executor rules for resolving selected SVG or generator references and adapting them to the page.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-visualization.md"
@@ -1192,7 +1195,7 @@
       "max_tokens": 1250
     },
     "stage.generate.executor.table": {
-      "description": "Conditional semantic cell-grid construction rules. Ceiling raised after the native projection step was added (BUDGET_FILE/BUDGET_LOAD_SET reported 1022 tokens).",
+      "description": "Resident Executor rules for semantic cell grids. Ceiling raised after the native projection step was added (BUDGET_FILE/BUDGET_LOAD_SET reported 1022 tokens).",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-table.md"
@@ -1208,7 +1211,7 @@
       "max_tokens": 3000
     },
     "stage.generate.executor.native-data": {
-      "description": "Conditional preset-pattern and native chart/table metadata interface. Ceiling raised after BUDGET_FILE and BUDGET_LOAD_SET reported 6774 tokens. Ceiling raised again after the table-payload completeness and ChartEx title clauses were added (7573 tokens).",
+      "description": "Resident Executor interface for preset patterns and native chart/table metadata. Ceiling raised after BUDGET_FILE and BUDGET_LOAD_SET reported 6774 tokens. Ceiling raised again after the table-payload completeness and ChartEx title clauses were added (7573 tokens).",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/native-data-interface.md"
@@ -2139,7 +2142,7 @@
             {
               "path": "skills/ppt-master/references/executor-base.md",
               "role": "consumer",
-              "fingerprint": "3ee4ec5d44e9",
+              "fingerprint": "030fa4d755ee",
               "reason": "This consumer needs the field contract for deterministic execution."
             }
           ]
@@ -2163,7 +2166,7 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "compatibility",
-              "fingerprint": "84c1c8a6bec5",
+              "fingerprint": "68bc926b12c4",
               "reason": "This site documents a legacy or omission compatibility boundary."
             },
             {
@@ -2175,7 +2178,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "compatibility",
-              "fingerprint": "e61e3f1a02f4",
+              "fingerprint": "a74b10ae8a90",
               "reason": "This site documents a legacy or omission compatibility boundary."
             }
           ]
@@ -2193,7 +2196,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "752c9bc5eb3f",
+              "fingerprint": "31cb74a4c288",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2229,7 +2232,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "af0e7dfdd9a7",
+              "fingerprint": "4d2ea0dba1e6",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2238,12 +2241,6 @@
           "field": "page_rhythm",
           "owner_fingerprint": "9d8344e389b1",
           "projections": [
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "5f0948ab3ff1",
-              "reason": "This producer projects the owner field into the planning contract."
-            },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
@@ -2265,19 +2262,13 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "consumer",
-              "fingerprint": "35b3aa28bcad",
+              "fingerprint": "063f2d19543f",
               "reason": "This consumer needs the field contract for deterministic execution."
-            },
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "546285b7076f",
-              "reason": "This producer projects the owner field into the planning contract."
             },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "093d31a99a75",
+              "fingerprint": "814fc4e1c7d7",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2313,7 +2304,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "101c8f36d210",
+              "fingerprint": "33f51f8f7dc4",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2343,7 +2334,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "c60373666b73",
+              "fingerprint": "2119e828bcbb",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2352,12 +2343,6 @@
           "field": "stroke_width",
           "owner_fingerprint": "6683d97fc796",
           "projections": [
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "795affab27a1",
-              "reason": "This producer projects the owner field into the planning contract."
-            },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
@@ -2423,6 +2408,18 @@
         "reason": "Standalone image-tool command reference; generation roles load the owning image contracts directly, and its formula renderer section is legacy-only."
       },
       {
+        "glob": "skills/ppt-master/scripts/docs/geo-map.md",
+        "reason": "Standalone geographic basemap tool reference; generation roles follow image-base.md for the minimal geo_map.py contract."
+      },
+      {
+        "glob": "skills/ppt-master/scripts/docs/diagram-fragment.md",
+        "reason": "Standalone tool reference for diagram_fragment_svg.py; executor-base.md carries the minimal invocation contract and runtime discovery uses 'describe'."
+      },
+      {
+        "glob": "skills/ppt-master/scripts/docs/data-visual.md",
+        "reason": "Standalone data_visual_svg.py reference. Executor uses the invocation contract in executor-base.md and discovers input schemas with describe."
+      },
+      {
         "glob": "skills/ppt-master/templates/charts/charts_index.json",
         "reason": "Machine registry consumed by visualization validation and optional recall; planning roles load chart-vocabulary.md instead."
       },
@@ -2448,11 +2445,11 @@
       },
       {
         "glob": "skills/ppt-master/scripts/docs/chart-recall.md",
-        "reason": "Legacy compatibility note; current planning reads the live Chart/Table registries directly."
+        "reason": "Legacy wrapper documentation. Current planning reads both Chart/Table vocabularies and validates selected references with visualization_recall.py."
       },
       {
         "glob": "skills/ppt-master/scripts/docs/visualization-recall.md",
-        "reason": "Optional diagnostic-tool documentation; runtime planning reads the complete live registries directly and uses only canonical validation."
+        "reason": "Tool reference for validation and optional bilingual recall diagnostics. Planning selects from both complete vocabularies and runs visualization_recall.py validate."
       },
       {
         "glob": "skills/ppt-master/scripts/pptx_shapes/data/NOTICE.md",
@@ -2508,7 +2505,7 @@
       },
       {
         "glob": "skills/ppt-master/scripts/docs/native-data.md",
-        "reason": "Closed Chart/Table payload grammar for checker/exporter behavior; native-data-interface.md carries the canonical forms, and generation roles open this file only when a payload check fails."
+        "reason": "Checker/exporter payload grammar outside the fixed prompt bundle. Planning may consult individual families for Native-ready decisions under plan-core.md §5.2. Executor can consult them after payload check failures."
       }
     ]
   }

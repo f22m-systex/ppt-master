@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -44,14 +46,161 @@ def _empty_result() -> dict:
 
 
 class ReleaseQualityReceiptTests(unittest.TestCase):
-    def _check(self, project: Path, *flags: str) -> dict:
-        argv = ['svg_quality_checker.py', str(project), *flags, '--stage', 'final', '--json']
+    def _run_checker(self, project: Path | str, *flags: str, expected_exit: int = 0) -> str:
+        argv = ['svg_quality_checker.py', str(project), *flags]
         log = io.StringIO()
         with patch.object(sys, 'argv', argv), redirect_stdout(log), self.assertRaises(SystemExit) as result:
             check_main()
-        self.assertEqual(result.exception.code, 0, log.getvalue())
+        self.assertEqual(result.exception.code, expected_exit, log.getvalue())
+        return log.getvalue()
+
+    def _check(self, project: Path, *flags: str, expected_exit: int = 0) -> dict:
+        log = self._run_checker(project, *flags, '--stage', 'final', '--json', expected_exit=expected_exit)
+        self.assertIn('[SUMMARY]', log)
+        self.assertIn('[REPORT]', log)
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
+
+    def test_compact_receipt_writes_exportable_report_and_keeps_early_separate(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deck's receipt ") as tmp:
+            project = Path(tmp)
+            page = project / 'svg_output' / '01.svg'
+            page.parent.mkdir()
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                'lang="en-US" data-pptx-page-role="cover" font-family="Arial">'
+                '<g id="heading" data-pptx-bounds="0 0 300 100" fill="#123456">'
+                '<text x="10" y="60" font-size="24" fill="#123456">Text</text></g></svg>',
+                encoding='utf-8',
+            )
+            flags = ('--quick-generate', '--canonical-authoring', '--receipt', 'json')
+            log = self._run_checker(project, *flags)
+            self.assertEqual(len(log.splitlines()), 1)
+            receipt = json.loads(log)
+            report = project / 'validation' / 'svg_quality_report.json'
+            self.assertEqual(Path(receipt['report_path']), report.resolve())
+            payload = json.loads(report.read_text(encoding='utf-8'))
+            self.assertTrue(payload['source_fingerprint'])
+            self.assertEqual(receipt['stage'], 'final')
+            self.assertEqual(receipt['status'], 'passed')
+            self.assertIs(receipt['ok'], True)
+            self.assertEqual(receipt['files_checked'], 1)
+            self.assertEqual(receipt['blocking_count'], 0)
+            self.assertEqual(receipt['blocking'], [])
+            self.assertNotIn('files', receipt)
+            self.assertNotIn('diagnostics', receipt)
+            self.assertEqual(receipt['carriers']['pages'], 1)
+            self.assertEqual(receipt['warning_count'], payload['categories']['introduced']['count'])
+            self.assertIsInstance(receipt['warning_summary'], list)
+            self.assertEqual(
+                sum(item['count'] for item in receipt['warning_summary']),
+                receipt['warning_count'],
+            )
+            self.assertTrue(
+                all(
+                    {'rule', 'repair_kind', 'count', 'files', 'sample'} <= set(item)
+                    for item in receipt['warning_summary']
+                )
+            )
+            self.assertGreater(receipt['mechanical_auto_count'], 0)
+            command = shlex.split(receipt['mechanical_fix_cmd'])
+            self.assertEqual(command[2:], [str(project), *flags, '--fix-mechanical'])
+            code, log = self._export(project, project / 'deck.pptx', '--quick-generate')
+            self.assertEqual(code, 0, log)
+            self.assertIn('quality_gate=passed', log)
+
+            page.write_text('<svg>', encoding='utf-8')
+            failed = json.loads(self._run_checker(project, *flags, '--json', '--stage', 'early', expected_exit=1))
+            self.assertEqual(failed['stage'], 'early')
+            self.assertIs(failed['ok'], False)
+            self.assertEqual(failed['status'], 'failed')
+            early = report.with_name('svg_quality_early_report.json')
+            self.assertEqual(Path(failed['report_path']), early.resolve())
+            self.assertEqual(json.loads(report.read_text(encoding='utf-8')), payload)
+            self.assertEqual(failed['mechanical_auto_count'], 0)
+            self.assertIsNone(failed['mechanical_fix_cmd'])
+            self.assertGreater(failed['blocking_count'], 0)
+            self.assertEqual(sum(item['count'] for item in failed['blocking']), failed['blocking_count'])
+            self.assertEqual(failed['blocking'][0]['file'], '01.svg')
+            self.assertTrue(all(failed['blocking'][0][key] for key in ('rule', 'message', 'fix_hint')))
+            self.assertEqual(json.loads(early.read_text(encoding='utf-8'))['stage'], 'early')
+
+    @staticmethod
+    def _warning_project(project: Path, *, declare_mode: bool) -> None:
+        page = project / 'svg_output' / '01.svg'
+        page.parent.mkdir(parents=True)
+        page.write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US">'
+            '<g id="module" data-pptx-bounds="10 10 120 100">'
+            '<rect x="10" y="10" width="120" height="100" fill="#112233"/></g></svg>',
+            encoding='utf-8',
+        )
+        structure = '## pptx_structure\n- mode: flat\n' if declare_mode else ''
+        (project / 'spec_lock.md').write_text(
+            '<!-- ppt-master-schema: spec-lock/v1 -->\n## canvas\n- viewBox: 0 0 1280 720\n'
+            f'{structure}## typography\n- title: 36\n- body: 20\n- font_family: Arial\n'
+            '## colors\n- accent: #112233\n',
+            encoding='utf-8',
+        )
+
+    def test_compact_receipt_counts_project_and_page_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._warning_project(project, declare_mode=False)
+            receipt = json.loads(self._run_checker(project, '--receipt', 'json'))
+            report = json.loads(Path(receipt['report_path']).read_text(encoding='utf-8'))
+            introduced = report['categories']['introduced']
+            issue = next(item for item in introduced['issues'] if item.get('scope') == 'pptx_structure')
+            self.assertIn('pptx_structure.mode', issue['message'])
+            self.assertTrue(receipt['ok'])
+            summary = receipt['warning_summary']
+            self.assertEqual(receipt['warning_count'], introduced['count'])
+            self.assertEqual(sum(item['count'] for item in summary), receipt['warning_count'])
+            structure = next(item for item in summary if item['rule'] == 'pptx_structure')
+            self.assertEqual(structure['count'], 1)
+            self.assertEqual(structure['files'], [])
+            self.assertEqual(structure['sample'], issue['message'])
+            role = next(item for item in summary if item['rule'] == 'page_role')
+            self.assertEqual(role['files'], ['01.svg'])
+
+    def test_compact_receipt_all_distinguishes_same_named_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('alpha', 'bravo'):
+                self._warning_project(root / name, declare_mode=True)
+            with patch('svg_quality.cli._default_json_report_path', return_value=root / 'report.json'):
+                receipt = json.loads(self._run_checker('--all', tmp, '--receipt', 'json'))
+            summary = receipt['warning_summary']
+            self.assertEqual(sum(item['count'] for item in summary), receipt['warning_count'])
+            role = next(item for item in summary if item['rule'] == 'page_role')
+            self.assertEqual(role['count'], 2)
+            self.assertEqual(role['files'], ['alpha/01.svg', 'bravo/01.svg'])
+
+    def test_compact_receipt_reports_input_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / 'svg_output').mkdir()
+            for stage in ('early', 'final'):
+                log = self._run_checker(project, '--stage', stage, '--receipt=json', expected_exit=1)
+                receipt = json.loads(log)
+                self.assertEqual(receipt['files_checked'], 0)
+                self.assertEqual(receipt['blocking'][0]['rule'], 'input')
+                self.assertTrue(Path(receipt['report_path']).is_file())
+
+    def test_json_output_overrides_text_mode_but_keeps_the_machine_gate_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project, quick=True)
+            gate = project / 'validation' / 'svg_quality_report.json'
+            custom = project / 'other' / 'report.json'
+            flags = ('--quick-generate', '--canonical-authoring', '--json-output', str(custom))
+            legacy = self._run_checker(project, *flags, '--receipt', 'text', '--json')
+            self.assertIn('[SUMMARY]', legacy)
+            self.assertTrue(custom.is_file())
+            self.assertFalse(gate.exists())
+            receipt = json.loads(self._run_checker(project, *flags, '--receipt', 'json'))
+            self.assertEqual(Path(receipt['report_path']), gate.resolve())
+            self.assertEqual(custom.read_bytes(), gate.read_bytes())
 
     @staticmethod
     def _export(project: Path, output: Path, *flags: str) -> tuple[int, str]:
@@ -59,6 +208,134 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         with redirect_stdout(log), redirect_stderr(log):
             code = export_main([str(project), *flags, '-o', str(output)])
         return code, log.getvalue()
+
+    @staticmethod
+    def _script_assets(project: Path, *, quick: bool = False) -> None:
+        from PIL import Image
+
+        images = project / 'images'
+        images.mkdir()
+        for name in ('map.png', 'detail.jpg'):
+            Image.new('RGB', (100, 100)).save(images / name)
+        (images / 'land.svg').write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 100 100"><path d="M0 0L100 100L0 100Z"/></svg>',
+            encoding='utf-8',
+        )
+        page = project / 'svg_output' / '01.svg'
+        page.parent.mkdir()
+        page.write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="cover">'
+            '<g id="maps" data-pptx-bounds="50 50 700 100">'
+            '<image x="50" y="50" width="100" height="100" href="../images/map.png" '
+            'preserveAspectRatio="xMidYMid slice"/>'
+            '<image x="250" y="50" width="100" height="100" href="../images/detail.jpg"/>'
+            '<image x="450" y="50" width="100" height="100" href="../images/land.svg"/>'
+            '<svg x="650" y="50" width="100" height="100" viewBox="0.25 0.25 0.5 0.5" '
+            'preserveAspectRatio="none" overflow="hidden">'
+            '<image x="0" y="0" width="1" height="1" href="../images/land.svg" '
+            'preserveAspectRatio="none"/></svg></g></svg>',
+            encoding='utf-8',
+        )
+        if quick:
+            return
+        (project / 'design_spec.md').write_text(
+            '<!-- ppt-master-schema: design-spec/v1 -->\n## VIII. Image Resource List\n'
+            '| Filename | Type | Acquire Via | Status | Crop Policy |\n|---|---|---|---|---|\n'
+            '| map.png | Map | script | Rendered | adaptive |\n'
+            '| detail.jpg | Map | script | Rendered | adaptive |\n'
+            '| land.svg | Map | script | Rendered | no-crop |\n'
+            '| pending.svg | Map | script | Needs-Manual | no-crop |\n'
+            '## IX. Content Outline\n### Slide 01\n'
+            '- Audience move: Locate sites\n- Relationships: none\n',
+            encoding='utf-8',
+        )
+        (project / 'spec_lock.md').write_text(
+            '<!-- ppt-master-schema: spec-lock/v1 -->\n## canvas\n- viewBox: 0 0 1280 720\n'
+            '## communication\n- audience: Readers\n- objective: Locate sites\n'
+            '- core_message: Locations\n## pptx_structure\n- mode: flat\n'
+            '## typography\n- title: 36\n- body: 20\n- font_family: Arial\n'
+            '## colors\n- accent: #112233\n## images\n'
+            '- map: images/map.png | source=script | crop=adaptive\n'
+            '- detail: images/detail.jpg | source=script | crop=adaptive\n'
+            '- land: images/land.svg | source=script | crop=no-crop\n'
+            '- pending: images/pending.svg | source=script | crop=no-crop\n',
+            encoding='utf-8',
+        )
+
+    def test_script_images_export_without_ai_or_web_manifests(self) -> None:
+        for flags in ([], ['--quick-generate']):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._script_assets(project, quick=bool(flags))
+                self._check(project, *flags, '--canonical-authoring')
+                output = project / 'release.pptx'
+                code, log = self._export(project, output, *flags)
+                self.assertEqual(code, 0, log)
+                with ZipFile(output) as package:
+                    media = {
+                        Path(f).suffix for f in package.namelist() if f.startswith('ppt/media/')
+                    }
+                    self.assertEqual(media, {'.png', '.jpg', '.svg'})
+
+    def test_script_images_reject_nonterminal_and_wrong_terminal_statuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project)
+            spec = project / 'design_spec.md'
+            original = spec.read_text(encoding='utf-8')
+            for status, expected in (
+                ('Pending', 'planned_image_not_terminal'),
+                ('Failed', 'planned_image_not_terminal'),
+                ('Generated', 'planned_image_status_mismatch'),
+                ('Sourced', 'planned_image_status_mismatch'),
+                ('Existing', 'planned_image_status_mismatch'),
+                ('Placeholder', 'planned_image_status_mismatch'),
+                ('Other', 'planned_image_invalid_status'),
+            ):
+                with self.subTest(status=status):
+                    spec.write_text(original.replace('Rendered', status, 1), encoding='utf-8')
+                    report = self._check(project, expected_exit=1)
+                    issues = report['project_issues']['illustration']
+                    self.assertEqual([issue['kind'] for issue in issues], [expected])
+
+    def test_script_images_require_matching_lock_files_and_unstretched_details(self) -> None:
+        for name, before, after, expected in (
+            ('spec_lock.md', 'source=script', 'source=user', 'locked_image_source_mismatch'),
+            ('spec_lock.md', 'crop=adaptive', 'crop=no-crop', 'locked_image_crop_mismatch'),
+            ('spec_lock.md', '- pending:', 'pending:', 'planned_image_missing_lock'),
+            ('design_spec.md', 'Needs-Manual', 'Rendered', 'locked_image_file_missing'),
+            ('svg_output/01.svg', '0.5 0.5', '0.4 0.5', 'no_crop_image_fit_mismatch'),
+        ):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._script_assets(project)
+                path = project / name
+                original = path.read_text(encoding='utf-8')
+                path.write_text(original.replace(before, after, 1), encoding='utf-8')
+                report = self._check(project, expected_exit=1)
+                issues = report['project_issues']['illustration']
+                self.assertIn(expected, [issue['kind'] for issue in issues])
+
+    def test_script_images_keep_explicit_web_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project)
+            item = {
+                'filename': 'map.png', 'license_tier': 'attribution-required',
+                'author': 'Atlas', 'license_name': 'CC BY 4.0',
+                'attribution_text': 'Atlas CC BY 4.0',
+            }
+            manifest = project / 'images' / 'image_sources.json'
+            manifest.write_text(json.dumps({'items': [item]}), encoding='utf-8')
+            report = self._check(project, expected_exit=1)
+            errors = report['files'][0]['errors']
+            self.assertTrue(any('Missing image-specific inline attribution' in e for e in errors))
+            page = project / 'svg_output' / '01.svg'
+            credit = '<text x="50" y="220" font-size="20">Atlas CC BY 4.0</text>'
+            original = page.read_text(encoding='utf-8')
+            page.write_text(original.replace('</g>', f'</g>{credit}'), encoding='utf-8')
+            self._check(project)
 
     def test_default_and_quick_exports_require_a_canonical_final_receipt(self) -> None:
         svg = (
@@ -98,7 +375,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                         code, log = self._export(project, output, *flags)
                         self.assertNotEqual(code, 0)
                         self.assertIn('non-canonical', log)
-                        recheck = ' '.join([*flags, '--canonical-authoring', '--stage', 'final', '--json'])
+                        recheck = ' '.join([*flags, '--canonical-authoring', '--stage', 'final', '--receipt', 'json'])
                         self.assertIn(recheck, log)
                         self.assertFalse(output.exists())
 

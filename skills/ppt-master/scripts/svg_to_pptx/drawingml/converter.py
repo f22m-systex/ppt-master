@@ -13,6 +13,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
+from pptx_ooxml.ooxml import NS
 from pptx_ooxml.package import PackagePartRegistry
 from hyperlink_contract import (
     SHAPE_HYPERLINK_ATTR,
@@ -44,8 +45,9 @@ from svg_authoring_view import (
 )
 from svg_compatibility import normalize_single_child_group_filters
 from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
-from svg_xml import is_svg_element
+from svg_xml import is_svg_element, reject_fragment_stubs
 
+from .connectors import resolve_connector_targets
 from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
@@ -103,6 +105,7 @@ from .styles import (
 )
 from .elements import (
     complete_preset_adjustments,
+    shape_description_attr,
     shape_display_name,
     empty_clip_path_reason,
     convert_rect, convert_circle, convert_ellipse,
@@ -163,7 +166,7 @@ def _require_native_marker_attributes(
     """Reject contradictory native marker aliases before conversion."""
     errors: list[str] = []
     for elem in root.iter():
-        if elem.tag.rsplit('}', 1)[-1] == 'metadata':
+        if elem.tag.rsplit('}', 1)[-1] == 'metadata' and 'data-pptx-visual-spec' not in elem.attrib:
             continue
         marker_errors = native_marker_status_errors(elem)
         if marker_errors:
@@ -276,9 +279,10 @@ def _require_project_nested_svg_crops(
     )
 
 
-def _require_expanded_presets(root: ET.Element, svg_path: Path) -> None:
-    """Keep shorthand rectangles out of the native primitive dispatcher."""
+def _require_expanded_objects(root: ET.Element, svg_path: Path) -> None:
+    """Keep authoring stubs out of the native primitive dispatcher."""
     try:
+        reject_fragment_stubs(root, source=svg_path.name)
         reject_preset_shorthands(root, source=svg_path.name)
     except ValueError as exc:
         raise SvgNativeConversionError(str(exc)) from exc
@@ -1184,6 +1188,8 @@ def _roundtrip_graphic_frame(
             'round-trip graphic-frame payload has no p:cNvPr'
         )
     c_nv_pr.set('id', str(shape_id))
+    if alt := elem.get('data-pptx-alt', '').strip():
+        c_nv_pr.set('descr', alt)
     raw_frame = elem.get('data-pptx-frame')
     try:
         values = tuple(
@@ -1219,11 +1225,26 @@ def _roundtrip_graphic_frame(
 # Group handling
 # ---------------------------------------------------------------------------
 
+def _set_first_cnvpr_descr(xml: str, description: str) -> str:
+    """Replace or insert @descr on the first cNvPr tag regardless of attribute order."""
+    def _rewrite_cnvpr(match: re.Match[str]) -> str:
+        opening = re.sub(r'''\s+descr=(?:"[^"]*"|'[^']*')''', '', match.group(1))
+        return opening + description + match.group(2)
+
+    return re.sub(
+        r'(<(?:[A-Za-z0-9_-]+:)?cNvPr\b[^>]*?)(\s*/?>)',
+        _rewrite_cnvpr,
+        xml,
+        count=1,
+    )
+
+
 def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <g> to DrawingML group shape <p:grpSp>.
 
     Preserves group structure so elements can be selected and moved together
-    in PowerPoint. Single-child groups are flattened to avoid unnecessary nesting.
+    in PowerPoint. Keep a described group separate from its sole child so
+    both objects can carry independent alternative text.
 
     Uses identity coordinate mapping (chOff/chExt == off/ext) so child shapes
     keep their absolute slide coordinates unchanged.
@@ -1271,6 +1292,20 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         and (not is_chrome or elem_id in ctx.animation_group_overrides)
         and elem.get('data-pptx-layer') is None
     )
+    description = shape_description_attr(elem)
+
+    def finish_carrier(result: ShapeResult) -> ShapeResult:
+        """Keep the group's semantics on its single native replacement."""
+        if should_animate_group and elem_id:
+            shape_match = re.search(r'<p:cNvPr id="(\d+)"', result.xml)
+            if shape_match:
+                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
+        if description:
+            # Only the first cNvPr belongs to the replacement itself. A
+            # picture-effect carrier and its image share this single owner.
+            result.xml = _set_first_cnvpr_descr(result.xml, description)
+        return result
+
     visual_children = [
         child for child in elem
         if child.tag.replace(f'{{{SVG_NS}}}', '') not in _NON_VISUAL_TAGS
@@ -1345,11 +1380,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         native_result = convert_native_object(elem, child_ctx)
         if native_result:
             ctx.sync_from_child(child_ctx)
-            if should_animate_group:
-                shape_match = re.search(r'<p:cNvPr id="(\d+)"', native_result.xml)
-                if shape_match:
-                    ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-            return native_result
+            return finish_carrier(native_result)
 
     if hidden_reason is None and elem.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_SHAPE_KIND:
         geometry_ctx = child_ctx
@@ -1367,11 +1398,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             raise SvgNativeConversionError(
                 'Semantic shape marker did not produce a native shape'
             )
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', semantic_result.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return semantic_result
+        return finish_carrier(semantic_result)
 
     if (
         hidden_reason is None
@@ -1408,11 +1435,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 elem, restored, geometry_result, geometry_ctx,
             )
             ctx.sync_from_child(geometry_ctx)
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', restored.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return restored
+        return finish_carrier(restored)
 
     child_results: list[ShapeResult] = []
     for child in elem:
@@ -1449,17 +1472,13 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         and (matrix_supported or not angle_deg)
         and not explicit_native_group
         and (
-            not should_animate_group
+            (not should_animate_group and not description)
             or logical_native_shape_group
             or logical_picture_effect_group
         )
     ):
         restored_child = _restore_placeholder_sp_pr(child_results[0], elem)
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', restored_child.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return restored_child
+        return finish_carrier(restored_child)
 
     # Multiple children, or a top-level semantic one-child group: wrap in
     # <p:grpSp> so PowerPoint can animate the group as one unit.
@@ -1541,7 +1560,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     return ShapeResult(xml=f'''<p:grpSp>
 <p:nvGrpSpPr>
-<p:cNvPr id="{group_id}" name="{_xml_escape(shape_display_name(elem, f'Group {group_id}'))}"/>
+<p:cNvPr id="{group_id}" name="{_xml_escape(shape_display_name(elem, f'Group {group_id}'))}"{description}/>
 <p:cNvGrpSpPr/>
 <p:nvPr/>
 </p:nvGrpSpPr>
@@ -1606,6 +1625,8 @@ def _is_full_canvas_rect(
     canvas: tuple[float, float, float, float],
 ) -> bool:
     """Return whether a rect is a safe candidate for native slide background."""
+    if ('slide', elem.get('id')) in ctx.source_shape_id_map:
+        return False
     if elem.get('transform') or elem.get('filter') or elem.get('clip-path'):
         return False
     if any(
@@ -1737,8 +1758,10 @@ def collect_defs(root: ET.Element) -> dict[str, ET.Element]:
     return definitions
 
 
-def _build_source_shape_id_map(root: ET.Element) -> dict[tuple[str, str], int]:
-    """Allocate page-unique ids for part-scoped imported shape identities."""
+def _build_source_shape_id_map(
+    root: ET.Element, targets: dict[str, ET.Element],
+) -> dict[tuple[str, str], int]:
+    """Reserve imported ids first, then same-slide SVG connector targets."""
     source_entries: list[tuple[tuple[str, str], int]] = []
     seen_keys: set[tuple[str, str]] = set()
     for elem in root.iter():
@@ -1781,6 +1804,18 @@ def _build_source_shape_id_map(root: ET.Element) -> dict[tuple[str, str], int]:
             next_fresh += 1
         used.add(output_id)
         mapping[key] = output_id
+    # SVG names start with a letter or underscore, disjoint from numeric
+    # source ids. An existing source identity keeps its original allocation.
+    candidate = 2
+    for name, target in targets.items():
+        source_id = target.get('data-pptx-shape-id')
+        if source_id is not None:
+            mapping['slide', name] = mapping[target.get('data-pptx-shape-scope', 'slide'), source_id]
+            continue
+        while candidate in used:
+            candidate += 1
+        mapping['slide', name] = candidate
+        used.add(candidate)
     return mapping
 
 
@@ -2180,7 +2215,7 @@ def convert_svg_to_slide_shapes(
         slide_count=slide_count,
     )
     _require_project_nested_svg_crops(root, svg_path)
-    _require_expanded_presets(root, svg_path)
+    _require_expanded_objects(root, svg_path)
     _require_project_clip_paths(root, svg_path)
     authored_errors = validate_authored_preset_tree(root)
     if authored_errors:
@@ -2248,6 +2283,11 @@ def convert_svg_to_slide_shapes(
     _require_project_filters(root, svg_path)
     _require_project_image_aspect_ratios(root, svg_path)
     _require_project_transforms(root, svg_path)
+
+    try:
+        connector_targets = resolve_connector_targets(root)
+    except ValueError as exc:
+        raise SvgNativeConversionError(f'{svg_path.name}: {exc}') from exc
 
     viewport_width, viewport_height = _root_viewport_size(root)
 
@@ -2339,7 +2379,7 @@ def convert_svg_to_slide_shapes(
     )
 
     # Recheck compiler-injected icon/use wrappers and cloned definition trees.
-    _require_expanded_presets(root, svg_path)
+    _require_expanded_objects(root, svg_path)
     _require_project_nested_svg_crops(root, svg_path)
     _require_project_images(root, svg_path, resource_root)
     _require_project_clip_paths(root, svg_path)
@@ -2453,7 +2493,7 @@ def convert_svg_to_slide_shapes(
         )
 
     defs = collect_defs(root)
-    source_shape_id_map = _build_source_shape_id_map(root)
+    source_shape_id_map = _build_source_shape_id_map(root, connector_targets)
     root_opacity = get_element_opacity(root)
     ctx = ConvertContext(
         defs=defs,
@@ -2621,6 +2661,21 @@ def convert_svg_to_slide_shapes(
 </p:cSld>
 <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sld>'''
+
+    if connector_targets:
+        # A claimed id alone can belong to a group, image or replacement.
+        slide = ET.fromstring(slide_xml)
+        shape_ids = {
+            shape.find('p:nvSpPr/p:cNvPr', NS).get('id')
+            for shape in slide.iterfind('p:cSld/p:spTree//p:sp', NS)
+            if shape.find('p:spPr/a:prstGeom', NS) is not None
+        }
+        for name in connector_targets:
+            target_id = source_shape_id_map['slide', name]
+            if target_id not in ctx.referenced_shape_ids or str(target_id) not in shape_ids:
+                raise SvgNativeConversionError(
+                    f'{svg_path.name}: connector target {name!r} must resolve to a live p:sp preset'
+                )
 
     return (
         slide_xml,
