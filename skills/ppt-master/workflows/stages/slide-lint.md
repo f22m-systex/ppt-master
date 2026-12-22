@@ -8,11 +8,11 @@ description: Deterministic zero-token visual quality and anti-slop lint gate (Fl
 
 ## When to Run
 
-Run immediately after the final `svg_quality_checker.py` gate passes in Default Generate (`generate-pptx.md` Step 6) and Quick Generate (`quick-generate.md` §4), before notes splitting and export. Optionally run at the P05 early gate with `--stage early`.
+Run immediately after `project_manager.py quick-verify` (or the final `svg_quality_checker.py` gate) passes in Guided Mode (`generate-pptx.md` Step 7) and Quick Mode (`quick-generate.md` §4), before `--publish-draft`. Optionally run at the P05 early gate with `--stage early`.
 
 ```bash
-python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path>                  # Default Generate (after final checker)
-python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path> --quick-generate # Quick Generate (ignores spec_lock.md)
+python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path>                  # Guided Mode (after quick-verify / final checker)
+python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path> --quick-generate # Quick Mode (ignores spec_lock.md)
 python3 ${SKILL_DIR}/scripts/slide_lint.py <project_path> --stage early    # Optional mid-roster check after P05
 ```
 
