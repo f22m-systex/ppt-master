@@ -8,7 +8,7 @@ Optionally compare rendered PDF text and ODP motion. See scripts/docs/svg-pipeli
 
 Usage:
     python3 scripts/pptx_delivery_check.py <presentation.pptx> [--json] [--pdf render.pdf] [--odp render.odp]
-        [--receipt-out receipt.json]
+        [--source-report export.report.json] [--receipt-out receipt.json]
 
 Examples:
     python3 scripts/pptx_delivery_check.py projects/demo/exports/demo.pptx
@@ -21,7 +21,6 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import mimetypes
 import re
@@ -69,6 +68,8 @@ from pptx_to_svg.ooxml_loader import (  # noqa: E402
     parse_ooxml_boolean,
 )
 from pptx_transitions import (  # noqa: E402
+    is_instant_cut_transition,
+    is_valid_extension_transition_xml,
     read_slide_transition_xml,
     validate_slide_transition_xml,
 )
@@ -147,6 +148,8 @@ def _empty_report(path: Path) -> dict[str, object]:
                 "timed_advance_slide_count": 0,
                 "carrier_slides": [],
                 "visual_effect_slides": [],
+                "extension_effect_slides": [],
+                "instant_cut_slides": [],
                 "timed_advance_slides": [],
                 "effects": {},
             },
@@ -455,21 +458,7 @@ def _slide_palette(
     palette = cache[master_key]
     if palette is None:
         return None
-    override = slide.part.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
-    if (
-        override is None
-        and slide.part.xml.find("p:clrMapOvr/a:masterClrMapping", NS) is None
-        and slide.layout is not None
-    ):
-        override = slide.layout.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
-    if override is None:
-        return palette
-    slide_palette = copy.copy(palette)
-    slide_palette.clr_map = {
-        **palette.clr_map,
-        **{k: v for k, v in override.attrib.items() if isinstance(v, str)},
-    }
-    return slide_palette
+    return palette.with_clr_map_override(slide.part, fallback_part=slide.layout)
 
 
 def _slide_summary(
@@ -482,6 +471,8 @@ def _slide_summary(
     typography = {}
     transition_carriers: list[int] = []
     visual_transitions: list[int] = []
+    extension_transitions: list[int] = []
+    instant_cut_transitions: list[int] = []
     timed_advances: list[int] = []
     transition_effects: Counter[str] = Counter()
     timing_slides: list[int] = []
@@ -595,8 +586,14 @@ def _slide_summary(
                             or "timing-only"
                         )
                         transition_effects[effect] += 1
-                    if transition.effect is not None:
+                    if transition.effect is not None or transition.fallback_effect is not None:
                         visual_transitions.append(slide.index)
+                        if (not transition_problems and transition.carrier == "alternate-content"
+                                and is_valid_extension_transition_xml(slide_xml)):
+                            extension_transitions.append(slide.index)
+                        if (not transition_problems and transition.effect == "cut"
+                                and is_instant_cut_transition(slide.part.xml)):
+                            instant_cut_transitions.append(slide.index)
                     if transition.advance_after_ms is not None:
                         timed_advances.append(slide.index)
 
@@ -679,6 +676,8 @@ def _slide_summary(
             "timed_advance_slide_count": len(timed_advances),
             "carrier_slides": transition_carriers,
             "visual_effect_slides": visual_transitions,
+            "extension_effect_slides": extension_transitions,
+            "instant_cut_slides": instant_cut_transitions,
             "timed_advance_slides": timed_advances,
             "effects": dict(sorted(transition_effects.items())),
         },
@@ -714,10 +713,15 @@ def _deduplicate_issues(
 
 def audit_pptx_delivery(
     path: str | Path, *, pdf: str | Path | None = None, odp: str | Path | None = None,
+    source_report: str | Path | None = None,
 ) -> dict[str, object]:
     """Return a JSON-safe, read-only delivery audit for one PPTX file."""
     pptx_path = Path(path).expanduser().resolve()
     report = _empty_report(pptx_path)
+    if source_report is not None:
+        from pptx_delivery.source_reconcile import reconcile_source_expectations, source_summary
+
+        report["source_reconciliation"] = source_summary()
     errors = report["errors"]
     advisories = report["advisories"]
     if not isinstance(errors, list) or not isinstance(advisories, list):
@@ -873,9 +877,14 @@ def audit_pptx_delivery(
             reference_counts, relationship_types, external_media, workbooks = relationship_inventory(
                 archive, part_names, errors, workbook_parts,
             )
+            chart_inputs = {} if source_report is not None else None
             declared_fonts = xml_and_font_inventory(
-                archive, content_types, errors, advisories, workbooks,
+                archive, content_types, errors, advisories, workbooks, chart_inputs,
             )
+            if source_report is not None and chart_inputs is not None:
+                report["source_reconciliation"] = reconcile_source_expectations(
+                    archive, source_report, charts=chart_inputs, errors=errors,
+                )
             orphan_notes = sorted(
                 name for name in part_names
                 if _content_type_for_part(name, defaults, overrides) in {
@@ -1187,6 +1196,7 @@ def _write_receipt(
         "pptx_sha256": hashes["pptx"],
         "pdf_sha256": hashes.get("pdf"),
         "odp_sha256": hashes.get("odp"),
+        **({"source_report_sha256": hashes["source_report"]} if "source_report" in hashes else {}),
         "status": summary["status"],
         "blocking_count": summary["blocking_count"],
         "warning_count": summary["warning_count"],
@@ -1204,6 +1214,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("pptx", help="Finished .pptx file to inspect")
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary with issue counts")
+    parser.add_argument("--source-report", type=Path, help="Reconcile native objects with an export report")
     parser.add_argument("--pdf", type=Path, help="Check a rendered PDF against the slide roster and text")
     parser.add_argument("--odp", type=Path, help="Check an Impress ODP round trip for lost transitions and animations")
     parser.add_argument("--receipt-out", type=Path, help="Atomically write a compact JSON receipt with input hashes")
@@ -1215,11 +1226,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.receipt_out is not None:
         inputs = {
             name: Path(path).expanduser()
-            for name, path in (("pptx", args.pptx), ("pdf", args.pdf), ("odp", args.odp))
+            for name, path in (("pptx", args.pptx), ("pdf", args.pdf), ("odp", args.odp),
+                               ("source_report", args.source_report))
             if path is not None
         }
         hashes = _input_hashes(inputs)
-    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp)
+    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp, source_report=args.source_report)
     if args.json or args.receipt_out is not None:
         summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
     if args.json:
@@ -1227,6 +1239,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         # Keep the full report on stdout parseable as JSON.
         print(format_typography(report["typography"]), file=sys.stderr)
+        if "source_reconciliation" in report:
+            from pptx_delivery.source_reconcile import format_source_summary
+
+            print(format_source_summary(report["source_reconciliation"]), file=sys.stderr)
         print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.receipt_out is not None:
         try:

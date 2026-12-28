@@ -17,6 +17,7 @@ Dependencies:
 from __future__ import annotations
 
 import math
+import re
 from decimal import Decimal
 
 from compact_svg_coordinates import format_coordinate as fmt
@@ -31,11 +32,28 @@ def _number(value):
     return str(int(value)) if int(value) == value else str(value)
 
 
+def _has_unit(caption: str, unit: str) -> bool:
+    token = rf"(?<!\w){re.escape(unit)}(?!\w)"
+    if re.search(token, caption):
+        return True
+    # Allow CJK compounds within unit annotations, but keep USD distinct from USDC.
+    pattern = token if unit.isascii() and unit.isalnum() else re.escape(unit)
+    for group in re.findall(r"\([^()（）]*\)|（[^()（）]*）", caption):
+        content = group[1:-1].strip()
+        if re.search(pattern, content, re.ASCII | re.IGNORECASE):
+            return True
+        if unit.lower() == "usd" and re.fullmatch(r"(?:us)?\$\s*[kmbt]?", content.lower()):
+            return True
+    return False
+
+
 def _header(d):
     v, s = d.v, d.v.size
     caption = v.data.get("value_title", "")
     if unit := v.data.get("unit"):
-        caption = f"{caption or v.data['series'][0]['name']} ({unit})"
+        caption = caption or v.data["series"][0]["name"]
+        if not _has_unit(caption, unit):
+            caption = f"{caption} ({unit})"
     if not caption:
         return 0
     d.label(d.root, caption, v.x, v.y + 0.75 * s, "start", bold=True, note=True)

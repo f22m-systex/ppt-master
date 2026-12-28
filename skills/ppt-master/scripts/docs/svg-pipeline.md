@@ -33,7 +33,11 @@ The `author` stage includes [`data_visual_svg.py batch`](./data-visual.md#batch-
 
 ## Inline expansion
 
-Run pending `expand <project_path>` commands in order before preview or checking.
+[`quick-verify`](project.md#verify-a-quick-or-guided-mode-draft) scans
+`svg_output/` once and runs only the expanders whose declaration attributes
+are present, in the order below. Comments and expanded provenance attributes
+do not trigger a rerun. For standalone checks or previews, run the pending
+`expand <project_path>` commands in this order first.
 
 | Script | Declaration |
 |---|---|
@@ -41,6 +45,7 @@ Run pending `expand <project_path>` commands in order before preview or checking
 | `shape_boolean_svg.py` | `data-pptx-boolean` |
 | `preset_shape_svg.py` | `data-pptx-preset` |
 | `mermaid_to_svg.py` | `data-pptx-mermaid` |
+| [`diagram_fragment_svg.py`](./diagram-fragment.md#inline-diagrams) | `data-pptx-diagram` |
 | `data_visual_svg.py` | `data-pptx-visual-spec` |
 
 [`shape_boolean_svg.py describe`](../shape_boolean_svg.py) prints operand examples
@@ -49,9 +54,18 @@ and an empty `<g>` carrying one painted `render-spec` object in local coordinate
 preserves group attributes and replaces the declaration with `data-pptx-boolean-expanded`.
 Use `render-spec --input -` for batches or clips.
 
-Component, Boolean and Mermaid expansion reject symlinks and preflight every selected page
-before digest-guarded atomic writes. Outstanding stubs block Live Preview,
-checking, finalization and native export.
+Component, Boolean, Mermaid and diagram expansion each reject symlinks and
+preflight the selection before digest-guarded atomic writes. A failed later
+step leaves earlier successful expansions in place. Outstanding stubs block
+Live Preview, checking, finalization and native export. `--skip-expand` skips
+automatic expansion and keeps validation active.
+
+Both hand-written pages and expanded diagrams can contain `<use data-icon="…"/>`.
+The checker validates project-local icons and the native converter
+[inlines them in memory](#embed_iconspy). Sync each required asset into
+`icons/` with [`icon_sync.py`](../icon_sync.py) before checking. Formula
+groups marked `data-pptx-replace-with="formula"` go directly to the
+[native formula compiler](#native-formula-compiler).
 
 ## Mermaid subset compiler (`mermaid_to_svg.py`)
 
@@ -119,18 +133,25 @@ Place an empty group in `svg_output/` at the intended paint order.
 
 ## Slide composition (`svg_slide.py`)
 
-Compose flat editable SVG slides from project-local Python scripts under `<project>/scripts/` (`build_slides.py` as CLI entry; single file for `≤5` slides, or `deck_common.py` + one per-slide module `slide_01.py`…`slide_NN.py` for `≥6` slides) with one bespoke function per slide (`slide_01_*()` … `slide_N_*()`). Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py) for the compact API card.
+In both Generate modes, flat decks default to
+[hand-written native SVG](../../references/executor-base.md) in `svg_output/`.
+The optional Python helper `svg_slide.py` writes the same
+editable format. Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py)
+for its API and keep any page-specific scripts in `<project>/scripts/`.
 
-- `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, and grids without hand-computed XML coordinates.
+- `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, grids, and canvas-edge bleeds (`rect.bleed(grid.page, ("top", "right", "bottom"))` / `s.canvas`) without hand-computed XML coordinates or painted surfaces.
 - `Slide` manages root `<svg>`, solid/gradient/pattern `background(fill)` fills (`p:bg`), `bg_photo`, directional 7-stop translucent `scrim` (default `max_opacity=0.80`), gradients, shadows, `picture_fill(image, fit=...)`, `preset_layout(...)`, inline `diagram` (`diagram_fragment_svg.py` with automatic `<defs>` lifting), `formula` (direct OMML compilation, optional `href=`), and inline stubs for `chart`, `table`, `mermaid`, and `component(..., params=...)` (native objects accept optional `href=`).
 - `s.chart()`, `s.table()`, `s.diagram()`, and `s.mermaid()` inherit the slide font (default `Arial, Microsoft YaHei`) unless the spec sets `theme.font_family`. Charts and tables also inherit solid `#RRGGBB` backgrounds (or explicit `theme.bg`) and supply contrasting text, grid/border, and a matching surface on dark canvases. Explicit theme values take precedence. The original spec stays unchanged.
 - `Group` (`with s.group("id", alt=...) as g:`) computes `data-pptx-bounds` automatically, wraps `\n`-separated prose via `text_measure.py` (`g.text` with optional `preserve_space=True`, `stroke_opacity`, `fill_opacity`), performs continuous focal-point crops and shaped clips (`g.photo`), supports bindable primitive IDs (`g.rect/circle/ellipse(..., id=...)`), emits expanded native Office presets (`g.preset` / `g.connector` with unified `dash`/`cap`/`join`/`miterlimit`/`marker_*`/`name`), Booleans (`g.boolean(..., piece_fills=, exclude_cutters=)`), icons (`g.icon`, longest-side aspect-preserving unless both `w` and `h` are set), `g.plot_area(...)` for bespoke SVG-only charts, and `g.picture_text(..., w=...)`.
 - `s.group(id, role="footer")` marks a structural group for exclusion from automatic animation. `with g.subgroup(id, rotate=0, pivot=None, href=None, alt=None) as part:` creates an editable group in page coordinates that shares the root group's bounds and playback, supporting shared pivot rotation, independent child links, and accessibility descriptions.
 - `s.measure_text` and `g.text` measure each span with its own `font` or `font-family`, support signed scalar `dx`, independent span `stroke`/`stroke_width`/`stroke_opacity`/`fill_opacity`, and accept slide gradients or `s.picture_fill(...)` references on `fill` (inline formulas require a visible solid color). Gradient/pattern paint tuples `(url_ref, alpha)` set independent channel opacity.
 - `line` and `rule` accept `cap` and `stroke_opacity` on slides and groups. Stroke opacity multiplies the paint alpha and shared `opacity`. `rect`, `circle`, `ellipse` and `polygon` accept `cap` for dashed borders. `g.polygon` also accepts `join`/`miterlimit`, and `g.path` accepts `cap`/`join`/`miterlimit`/`rotate`. Supply `stroke_width` or `width` to `line`, and `width` to `rule`. For `rect`, `ellipse`, `circle`, `polygon` and `path`, optional `fill_opacity` and `stroke_opacity` multiply their paint alpha and shared `opacity`.
+- Use `g.dividers(regions, axis="auto", stroke=..., width=..., inset=..., bottom=...)` (or `s.dividers(...)`) to draw `N - 1` shared hairline rules between adjacent `Rect` columns or rows without painting outer boxes.
+- Use `g.text_stack(region, items, gap=10, gaps=None, align="left", valign="top", container=False)` to stack measured headings and paragraphs inside an invisible `Rect` and return `TextStackResult(bottom, bounds, tops, bottoms)`. With `container=True`, the region bounds every item. Omit item-level `container` overrides.
 - Use `g.text_box((x, y, w, h), content, size=...)` for a label inside a rectangle. It centers both axes by default, supports `align` and `valign`, and checks the measured text against the box. With `g.text`, x is the anchor (left, center or right) and y is the top.
 - Size a backplate with `s.measure_text(...)`, or pass `container=Rect(x, y, w, h)` to `g.text(...)` to enforce all four edges before drawing. Both calls reject unbreakable tokens whose unpadded width exceeds the line by more than `max(1px, 5% of width)`.
 - `g.text` defaults to `valign="top"` at `y`. Use `valign="middle"` (alias `"center"`) to center visible ink or `"bottom"` to align the full frame. Both use `box_h` starting at `y`, falling back to the container's vertical span. The returned bottom includes descent.
+- Wrap one or more direct `g.text` or `g.text_box` calls in `with g.accent_bar(x, fill=color, width=3):` to fit a vertical stripe to the estimated visible extent of the placed text. The scope rejects empty or nested bars and rotated or warped text. Run `svg_slide.py describe text` for placement signatures.
 - `s.save(...)` publishes each page atomically and records its SHA-256 digest in `validation/svg_slide_hashes.json` under the project directory write lock; subsequent reruns refuse to overwrite an SVG modified outside `svg_slide.py` unless `force=True` is passed.
 
 ### Intent-led regions and native treatments
@@ -175,7 +196,10 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
   accents. This breaks ties between unlabelled studies only. Authored `items` remains a separate semantic count.
 - The study reads slide-local declarations. Theme references, hidden objects, baked pixels and alternate branches can differ from the visible result. Gradient stops and opacity use fractions, angles use degrees, and distances use points. Palette slots are relative to the original theme. Inspect the visual role before mapping an effect onto a new layer. Native blur radius and SVG standard deviation differ. See [the effect reference](../../references/svg-effects.md) for supported exports.
 - Regions approximate visible content bounds in thousandths of the canvas (role, left, top, width, height).
-  They can overlap and include background pictures. Placeholders inherit available layout and master geometry.
+  Extraction clips bounds to the canvas and omits wholly off-slide pictures. A missing frame alone cannot
+  identify a staged object. Studies do not capture entrance directions or Morph pairs. For new motion,
+  use the visible layout as the landing state and [plan the other endpoint](../../references/animations.md#31-morph--author-an-action-as-the-difference-between-two-pages).
+  Regions can overlap and include background pictures. Placeholders inherit available layout and master geometry.
   Picture contours use normalized coordinates or preset names. Complex outlines may be absent.
   Check proportions before reuse and review studies before sharing.
 - Recall reads only JSON studies and never opens presentations. Valid local `*.regions.json` files override
@@ -184,9 +208,78 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
   working-directory files over library names. Pass the returned `catalog` unchanged to `s.study`.
 - Reserve copy space with `--reserve X Y W H` in frame fractions, e.g. `--reserve .34 .70 .32 .22`.
   Matching item counts come first. Overlapping media lower the rank. Check backgrounds, masks and contrast.
-- Pass positive width/height ratios in reading order, e.g. `--aspects 16:9,.75 4/3 --aspects .8`. Spaces, commas and repeated flags can be mixed. The query keeps studies whose estimated main picture count matches, ignoring full backgrounds and small ornaments. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. `binding.slots` lists picture numbers in input order. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
+- Pass positive width/height ratios in input order, e.g. `--aspects 16:9,.75 4/3 --aspects .8`. Spaces, commas and repeated flags can be mixed. The query matches the input count. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
 - Each `references[].layout` summarizes principal picture count, proportions, arrangement and the busiest text zones. Use a match directly below. For object-order diagnostics, `composition_recall.py --catalog "catalog.json" --page 4 --frame 0 0 1280 720` returns boxes, projected clips and picture options. New catalogs store a rounded custom contour as `roundRectAxes` only when expanding its coordinates reproduces every original command. `catalog_clips` also reads the original command lists and presets.
 - `--frame` sets the coordinate system for the result. For job suggestions the default `--gap` is 16 in slide units and zero for a frame within the unit square (`--frame 0 0 1 1`). Explicit gaps use the frame units. `--reserve` always uses fractions.
+
+### Composition study lookup
+
+Use `--job` for a ranked shortlist. Within an exact tie on content, clearance, treatment and picture fit,
+the first page keeps its place and subsequent choices favor different groups. An equally ranked variant
+can still fill a remaining spot. All variants remain available for specific counts, proportions and treatments.
+
+The [method index](../../templates/compositions/methods.json) applies to the bundled business and creative
+catalogs. A method describes what readers should see, a group describes one arrangement, and a variant
+preserves a specific set of regions. Browse one example per method, then one per group, then every member.
+
+```bash
+python3 skills/ppt-master/scripts/composition_recall.py --methods
+python3 skills/ppt-master/scripts/composition_recall.py --list --method grouped-evidence
+python3 skills/ppt-master/scripts/composition_recall.py --list --family panorama --preview panorama_options.png
+python3 skills/ppt-master/scripts/composition_recall.py --list --group C034
+python3 skills/ppt-master/scripts/composition_recall.py --job channels --method grouped-evidence --items 4 --images 5
+python3 skills/ppt-master/scripts/composition_recall.py --catalog creative.regions.json --page 35 --frame 0 0 1280 720
+```
+
+- `--list` alone retains every page. `study_id` uses B for business and C for creative, followed by the original
+  page number. Use the returned `catalog` and `page` together. A same-named personal catalog keeps its own content.
+- `study_group` names the representative. `boundary_case` identifies an alternative worth inspecting when
+  density or grouping changes. In C034–C036 two charts stay above a strip of four, five or six pictures.
+  In B362 one stage spans two pictures. Keep the stage count stable when changing its evidence.
+- `picture_regions` counts addressable frames. `overlapping_pairs` counts pairs whose bounding rectangles
+  have intersection over union of at least 90%. Inspect the layers before sourcing. Repeated small marks
+  can matter more than a large backing, and coincident frames may hold a device and its screen.
+- `foreground_slots` gives an additional selection in reading order. Use its count with `--images`, supply that
+  many ratios to `--aspects` or pass that many files to `study.photos` or the demo's `--auto-slots`.
+  A complete layout takes precedence over a foreground selection when both fit equally well.
+  For instance, C061 normally selects the large picture. Four files select its lower windows in order
+  4, 3, 2, 5. Use `slots=[...]` to override a selection. The original picture numbers and stacking order stay intact.
+
+Use `--family` with a job to find a particular kind of studio composition.
+The [studio catalog](../../templates/compositions/studio.regions.json) has stable, nonconsecutive study numbers.
+In `svg_slide.py`, `s.study()` accepts either `(catalog, page=N, frame=...)` or the preview handle directly (`s.study("studio:380")`, `s.study("C077")`, `s.study("B485")`, defaulting `frame` to `s.canvas`).
+Use the returned catalog and page together. A study number identifies a geometry reference, independent of the page being authored.
+
+| Studio study | What to try | When the material changes |
+|---|---|---|
+| 380 · continuous view | One picture across four stepped openings | Shift a seam away from the subject's axis. Keep the horizon aligned. |
+| 331 · lead with supporting views | Three independent pictures within two shared arcs | Widen the lead around its defining action. Give peers equal weight if the hierarchy disappears. |
+| 413 · curved collection | Six upright pictures along one arc | Let the longest line determine the inside opening. Keep originals intact for inspection. |
+| 416 · annotated timeline | One winding band between eight milestones | Reflow the text first. Change each edge independently to clear its nearest labels. |
+| 388 · persistent index | Five files for a large view and five thumbnails | Keep the index steady. Repeat the selected source with an independent crop. |
+
+```bash
+python3 skills/ppt-master/scripts/composition_recall.py --list --catalog studio.regions.json
+python3 skills/ppt-master/scripts/composition_recall.py --job overview --items 1 --aspects 16:9 --family panorama --preview windows.png
+python3 skills/ppt-master/scripts/composition_recall.py --catalog studio.regions.json --page 413 --frame 0 0 1280 720 --preview arc.svg
+python3 skills/ppt-master/scripts/photo_layout_demo.py --layout study --catalog studio.regions.json --page 380 --auto-slots --text 2 64 "Dusk" coast.jpg
+```
+
+- `--preview` writes the selected geometry in result order to a new SVG or PNG. PNG uses rsvg-convert or CairoSVG. Color bars mark copy positions. Rebuild lettering, props, foreground cutouts, masks and motion for the new content.
+- Optional `family` groups related compositions. The `cue` describes what to notice. Use these as design references only. `images` counts embedded image objects, `picture_windows` counts main windows and `photo_inputs` counts files to supply.
+- Curated `picture_slots` list the main picture numbers in input order, including important edge fragments. Other studies use estimated windows in reading order. `study.slots` still addresses all regions in object order.
+- Optional `picture_sources` maps each selected window to a one-based input number. For instance, study 388 uses five files for a hero and five thumbnails. The first file appears twice with independent crops. Repeated sources retain their assignments under `--reorder`. The least retained area across each file's windows determines its `box_retained`.
+- `panorama: true` registers one file across several windows. A `panorama` family query prefers registered windows. One aspect fits their enclosing rectangle, gaps included. `binding.slots` lists all participating windows. With `--page` and one aspect, `binding.crops` gives the centered source fractions for each window. For independent views use one file per selected slot.
+
+```python
+study = s.study("studio.regions.json", page=380, frame=s.canvas)
+views = study.photos("ridge.jpg", group="ridge", focal=(.6, .5))
+```
+
+One focal point applies to the whole panorama. Editing a window's `.box` before placement recomputes the common crop.
+Use `ids` for one animation target per window. Check that the new subject clears the seams.
+For an inward-curving photo wall with a variable number of pictures, let the rows adapt to the available views with
+`g.photos(*box, files, layout="wall", bend=.48, gap=6)`.
 
 ### Picture treatments from a composition study
 
@@ -198,7 +291,7 @@ targets = study.photos(["low.jpg", "high.jpg"], ids=["low", "high"], techniques=
 ```
 
 - `study.pictures` lists main windows and `study.texts` lists copy frames, each in reading order. Each slot retains its original `.key` and editable `.box`, e.g. `g.text_box(study.texts[0].box, title, size=32)`. `study.slots["picture-2"]` addresses any original window, including backgrounds and accents.
-- Supply one file per main window or select original numbers with `slots=[3, 1]` or `slots=ref["binding"]["slots"]` after `--reorder`. Use `group="views"` instead of `ids` for one playback unit. Both forms preserve picture stacking and return `(group, frame)` pairs in input order.
+- Supply `study.photo_inputs` files, or select specific original windows with `slots=[3, 1]`. For reordered peers use `slots=ref["binding"]["slots"]`. Use `group="views"` instead of `ids` for one playback unit. Both forms preserve picture stacking and return `(group, frame)` pairs in window order.
 - Before placement, assign a new frame to a slot’s `.box`. Clips follow the new frame. `study.photos` applies only the requested `techniques` from unambiguous picture links, including picture fills. Older catalogs without links still supply geometry. Pass a positive `scale` to resize physical lengths. Shared `Group.photo` keywords override catalog settings. Slot options win last, e.g. `study.pictures[0].options.update(clip=None, fit="contain")`.
 - For manual construction, `composition_recall` still exposes `read_catalog`, `catalog_regions`, `catalog_clips` and `catalog_picture_styles`. The latter returns all supported picture settings when called without `techniques`. Page-wide `treatments` can include separate decorations, type and gradients outside the picture controls.
 
@@ -244,7 +337,7 @@ python3 skills/ppt-master/scripts/photo_layout_demo.py --layout inspect --detail
 
 For `album` or `gallery`, use independent pictures. The composer fits rows or columns of intact originals, centers the entire arrangement and leaves any extra space at the outside. Album justifies rows or columns with the requested gutter. Gallery displays each image at equal area, with at least the requested spacing. Omit focal controls, source insets and shape adjustments. Use `reorder=True` (`--reorder` in the demo) only for unordered peers. It can group similar proportions without changing which source, caption, alt or animation ID belongs to each frame. Return order stays in source order. For a reading sequence keep the default. Code that plans geometry only can pass `aspects=[w1/h1, w2/h2, ...]` to `photo_windows(..., layout="album")`. For manually placed captions, reserve `caption_h=40` below each picture and place `g.text_box((box.x, box.bottom, box.w, 40), label, size=22)` in its group. The demo also supports one `--label` per source in input order.
 
-For `study`, inspect the page in the chosen content-free catalog. Bind one source per picture in catalog object order or repeat `--slot N` in input order to select specific picture numbers. Use `--auto-slots` for the main windows in left-to-right rows, optionally with `--reorder` to improve fitting. Use explicit slots for directed sequences or to override the main-window estimate. The slide retains the selected windows' drawing order. For editable copy repeat `--text N SIZE COPY` against numbered text frames. Inspect wrapping and contrast. Geometry is automatic, picture treatments are opt-in via repeated `--technique`. Check the available `picture_options` first. For a shadow on a matching paper mount use `--backing "#FFFFFF" --shadow` alone. `--technique shadow` keeps the original effect on the picture. This one-slide study uses the new assets and local numeric regions only. Use the native bank for an explicit full-page reconstruction.
+For `study`, inspect the page in the chosen content-free catalog. Bind one source per picture in catalog object order or repeat `--slot N` in input order to select specific picture numbers. Use `--auto-slots` for the main windows and registered panoramas per [composition study lookup](#composition-study-lookup). Use `--reorder` only for interchangeable views. The slide retains the selected windows' drawing order. For editable copy repeat `--text N SIZE COPY` against numbered text frames. Inspect wrapping and contrast. Geometry is automatic, picture treatments are opt-in via repeated `--technique`. Check the available `picture_options` first. For a shadow on a matching paper mount use `--backing "#FFFFFF" --shadow` alone. `--technique shadow` keeps the original effect on the picture. This one-slide study uses the new assets and local numeric regions only. Use the native bank for an explicit full-page reconstruction.
 
 For `inspect`, supply a single local image and repeat `--detail X Y W H` in source fractions. Use one `--label` per region or omit all labels. Use `--circle` for round views, and `--guide "#D29A52"` for optional locators and connecting lines. Check leader crossings in the preview.
 
@@ -266,7 +359,7 @@ For independent entrances or Morph, use `s.photo_groups(*box, files, ids=names, 
 - On one `g.photo` or an array, `overlay=slide.scrim_fill(side="bottom", extent=.5)` adds a native gradient along that contour. Extent is the fraction of the frame covered by the fade. An explicit overlay replaces the automatic one. A translucent color or another local paint works too. Keep these flat layers off projected 3D faces and transparent cutouts.
 - With a sequence, omit `count` and supply optional per-picture `focals` (normalized cover offsets, `None` centers). With a single path, set `count` and optionally a single `focal`. The latter fits the parent once and projects each window through the same transform. It preserves the portion of the scene hidden by gaps. `alts` supplies one description per window in either mode.
 - With `g.photo` or `s.bg_photo`, pass `keep=(u,v,w,h)` in source fractions to preserve one required region during cover fitting. Include breathing room in the region. An optional `avoid=(x,y,w,h)` reserves a text box in slide coordinates before rotation. The crop pans on the available axis, keeping the subject near the center while clearing that box and the actual silhouette. For independent windows use `keeps=[region,None,...]` or one `--keep U V W H` per input in the demo. Built-in labels reserve their own boxes. A single photo takes only one of `keep`, `focal`, or `crop`. Use intact prints or change the frame when the region cannot fit. Inspect the result after applying perspective or other effects.
-- Use two or more windows. `strip` shares a baseline. `fan` spans concentric elliptical arcs. `bow` and `wave` share a smooth ribbon. `slant` and `fold` use parallel or alternating cuts. `seam` requires exactly two. `steps` increases in height. `focus` reserves the first image at left. `mosaic` clips perpendicular bisectors around user-supplied normalized `centers`, in image order.
+- Use two or more windows. `strip` shares a baseline. `fan` spans concentric elliptical arcs. `bow` and `wave` share a smooth ribbon. `wall` balances pictures across rows with a common inward curve. Its `bend` is the fraction of total height lost at the center. `slant` and `fold` use parallel or alternating cuts. `seam` requires exactly two. `steps` increases in height. `focus` reserves the first image at left. `mosaic` clips perpendicular bisectors around user-supplied normalized `centers`, in image order.
 - For mixed proportions, `layout="poster"` sizes rows or columns from source aspects and fills the frame using cover crops. Every tile in a chosen partition retains the same fraction before masking. Use `reorder=True` only for interchangeable subjects. Check the crop or use `keeps` for critical regions. For any cropped array, `clip="arch"` (CLI `--clip arch`) intersects all windows with a common silhouette before fitting. Each must remain connected. For a panorama use a single picture and `layout="strip"` with `count`. A paper mount or an intact album cannot be cut.
 - `gap` measures physical separation normal to straight cuts and horizontal separation along curved seams. `bend` is a fraction strictly between zero and one, default 0.36 (0.56 for the lead width in `focus`). It controls relative band displacement, panel shear, seam control offset, first step inset or lead width. `strip` and `mosaic` have no bend.
 - With `layout="fan"` set `bend` to the outer arc rise divided by fan height and optional `inner_ratio` (CLI `--inner-ratio`) to the distance between inner tips divided by the distance between outer tips. Both fractions lie strictly between zero and one. Omit `inner_ratio` to keep the default curvature. For example, `bend=.375, inner_ratio=.725` opens the lower arc for a longer title.
@@ -663,6 +756,19 @@ python3 scripts/svg_authoring_view.py <authoring-dir> --refresh-summary
 `pptx_to_svg.py` preserves expanded carrier/preview evidence for round trips.
 For new SVGs and templates see [`shared-standards-core.md`](../../references/shared-standards-core.md)
 §1.5 and the [registry checks](./svg-contract.md#15-authored-native-powerpoint-presets--machine-contract).
+
+## `edit_native_ops.py`
+
+Compact object query, run-level inspection, and preflighted conditional text edits for `edit-native-pptx` (`authoring-svg-flat/`) workspaces.
+
+```bash
+python3 scripts/edit_native_ops.py query <workspace> [--page <name_or_index>] [--kind <kind>] [--contains <substr>] [--editable-only] [--json]
+python3 scripts/edit_native_ops.py inspect <workspace> --page <name_or_index> (--ref <source_ref> | --id <element_id>) [--json]
+python3 scripts/edit_native_ops.py apply <workspace> (--ops-file <path.json> | --ops-json <json>) [--dry-run] [--json]
+```
+
+- `query` lists slide objects in compact one-line form (`page  ref  kind  editable  text_preview` plus total count) without reading full SVG XML; `inspect` surfaces paragraph/run boundaries, editable operations, native source locks/fields, and measured text width.
+- `apply` runs whole-batch preflight before any write: requires explicit page + unique `source_ref`/`element_id`, checks `expected`, `expected_matches`, and optional `source_sha256`, blocks non-slide scopes, opaque proxies, source locks/fields, and cross-run style-boundary replacements, then byte-splices only changed text runs via `guarded_svg_batch` so untouched pages stay `passthrough` during `svg_to_pptx.py --roundtrip`.
 
 ## Native connector bindings
 
@@ -1426,7 +1532,7 @@ Behavior:
 - Native mode is strict about unsupported visual SVG elements: if a visual element cannot be represented or safely preserved, export fails with the SVG file, element tag, and position instead of silently dropping content. Dangerous compatibility export first applies the registry in `svg_compatibility.py`; it currently lowers a filter on an otherwise attribute-free one-child group whose child is a supported native filter target. The complete strict preflight then runs normally; every remaining contract, resource, conversion, relationship, or package error still blocks export.
 - In Guided Mode, omitting `--pptx-structure` selects the structure from `spec_lock.md`. Free-design, brand-only, and `template_reuse_scope: style` releases declare `mode: flat`, omit Master/Layout mappings and SVG structure metadata, and materialize one clean project-owned Master plus one Blank Layout from the current lock. Deck/layout templates use `mode: structured` only for `template_reuse_scope: mirror|layout`, with explicit registered `pptx_masters` / `pptx_layouts` sets and one `page_pptx_layouts` assignment per page. Only Layouts listed in `pptx_layouts` register; this may be a subset of installed prototypes. Every page assignment must reference that set. An unused prototype registers only when explicitly listed. Quick Mode registers only Layouts used by its pages. The checker uses the same dependency set for typed chart/table export hints.
 - On structured template routes, every page root repeats Master/Layout keys and picker names. Master/Layout fixed visuals are direct semantic atoms. The only allowed layer `<g>` is a validated compact preset atom ([`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §2).
-- Every visible direct root `<g>` except a compact helper-authored preset atom requires root-coordinate `data-pptx-bounds`; nested bounds are ignored. The text-free preset atom remains top-level when standalone, uses `data-pptx-frame`, and never carries bounds. Frame/native metadata never replaces bounds on any other group; placeholder bounds also define the slot frame. Overlapping root-module bounding boxes are allowed for layered graphics (recorded as informational `overlapping_root_bounds`); the checker instead blocks per-line visible text collisions exceeding `1px` across non-exempt root modules and severe same-module collisions (structured slots, registered structural-role groups, wholly off-canvas Morph staging groups, and unchanged mirror source geometry are excluded). Checker compares root bounds with `viewBox`, estimable descendant text—including the canonical direct first line plus later positioned tspan form—with its module using DrawingML wrapping headroom, and every estimable visible text carrier directly with the root `viewBox` before that headroom. Images, shapes, paths, `<use>`, effects, and object frames are excluded from module containment. Per side, ≤`1px` is ignored; module overflow ≤`5%` warns and >`5%` fails, while larger page text overflow always fails. Bounds never clip/reflow; unestimable visible text warns. A wholly off-canvas direct-root Morph endpoint may opt out of page containment with `data-pptx-morph-staging="true"`; it still needs valid module bounds, retained Morph uses an explicit pair, and partial overflow remains blocking.
+- Every visible direct root `<g>` except a compact helper-authored preset atom requires root-coordinate `data-pptx-bounds`; nested bounds are ignored. The text-free preset atom remains top-level when standalone, uses `data-pptx-frame`, and never carries bounds. Frame/native metadata never replaces bounds on any other group; placeholder bounds also define the slot frame. Overlapping root-module bounding boxes are allowed for layered graphics (recorded as informational `overlapping_root_bounds`); the checker instead blocks per-line visible text collisions exceeding `1px` across non-exempt root modules and severe same-module collisions including header, footer and page-number text. See [svg-contract.md](./svg-contract.md) §4 for exemptions. Checker compares root bounds with `viewBox`, estimable descendant text—including the canonical direct first line plus later positioned tspan form—with its module using DrawingML wrapping headroom, and every estimable visible text carrier directly with the root `viewBox` before that headroom. Images, shapes, paths, `<use>`, effects, and object frames are excluded from module containment. Per side, ≤`1px` is ignored; module overflow ≤`5%` warns and >`5%` fails, while larger page text overflow always fails. Bounds never clip/reflow; unestimable visible text warns. A wholly off-canvas direct-root Morph endpoint may opt out of page containment with `data-pptx-morph-staging="true"`; it still needs valid module bounds, retained Morph uses an explicit pair, and partial overflow remains blocking.
 - Missing required root bounds fails on final pages/templates and under `--template-mode`; references warn until adapted.
 - On structured template routes, each normal slot is a direct root `<g id>` with semantic type, positive design-zone bounds, and exactly one compatible carrier. Composite `object` slots use explicit proxy binding; zero-slot Layouts are valid. Flat pages keep all SVG objects Slide-local.
 - Flat export maps locked or inferred typography and colors into a clean project-owned theme/Master, removes stock content placeholders and unused built-in Layouts, retains only the standard date/footer/slide-number capability hooks, and keeps one Blank Layout without promoting Slide content. Structured export additionally creates one reusable Layout per declared key and reopens the package to verify the full Presentation → Master → Layout → Slide graph, fixed-object order, placeholder identities/bounds, carrier bindings, hidden proxies, and zero-slot Layouts.
@@ -1437,7 +1543,9 @@ Behavior:
 - Native export writes to a temporary file first and publishes the requested PPTX only after conversion succeeds. A failed conversion does not replace the main output file.
 - `--conversion-trace` without a path writes `validation/<output_stem>.trace.json`. `--conversion-trace <path>` respects the explicit destination; relative paths are resolved from the project root, so `exports/<name>.trace.json` remains available when intentionally requested.
 - Release exports in both modes (with or without `--quick-generate`) compute the exact SVG source fingerprint and refuse a missing, unreadable, unsupported, non-final, blocking, stale, or unverifiable final quality report before PPTX creation. A project without `validation/svg_quality_report.json` exits nonzero with the `not-provided` gate status; run the final checker against its current `svg_output/` first. An explicit non-`output` `--source` remains outside this release gate. Dangerous compatibility export also stays outside it even when reading the default `svg_output/`: it automatically writes a conversion trace, marks postflight `passed-with-warnings`, and records its normalization count; it never claims that the source passed the normal authoring quality gate.
-- The final quality report carries an informational `carrier_receipt` aggregate plus each page's `files[].info.carrier_receipt`: actual text/image/icon counts, SVG geometry, native preset names, marker use, native Chart/Table/Formula markers, largest image-frame share, and effect use. `effects.inline_emphasis_runs` counts `<tspan>` elements inside `<text>` with no `x`/`y`/`dx`/`dy` that set `fill`, `font-weight`, `font-size`, `font-style`, `text-decoration`, or `letter-spacing`; `effects.gradient_uses` counts visible fill/stroke references that resolve to same-document linear/radial gradients; `effects.filter_uses` counts visible filter references that resolve to same-document filters; and `effects.text_effects` counts visible `<text>`/`<tspan>` elements with gradient/pattern paint, a filter, or a non-`none` stroke. Content inside `defs`, `clipPath`, `mask`, `pattern`, `marker`, or `symbol` is excluded. The terminal prints only the compact aggregate. These facts never affect exit status, create coverage quotas, or score design; the active Generate profile compares them with its retained page decisions before export.
+- The final quality report carries an informational `carrier_receipt` aggregate plus each page's `files[].info.carrier_receipt`. It records text, images, icons, SVG geometry, native preset names, markers, native Chart/Table/Formula objects, largest image-frame share, effect use and [framing telemetry](#framing-telemetry).
+  - `effects.inline_emphasis_runs` counts `<tspan>` elements inside `<text>` with no `x`/`y`/`dx`/`dy` that set `fill`, `font-weight`, `font-size`, `font-style`, `text-decoration` or `letter-spacing`.
+  - `effects.gradient_uses` counts visible fill/stroke references to same-document linear or radial gradients. `effects.filter_uses` counts visible references to same-document filters. `effects.text_effects` counts visible `<text>`/`<tspan>` elements with gradient/pattern paint, a filter or a non-`none` stroke. Content inside `defs`, `clipPath`, `mask`, `pattern`, `marker` or `symbol` is excluded.
 - After publication, native export writes `validation/<output_stem>.report.json`. The report distinguishes authored Slides from internal Layout definitions, reruns ZIP integrity and published Slide-count checks, records slide/layout/master/notes part counts, labels relationship/structured/transition/animation validation as enforced at build time, links the final SVG quality report only when its SHA-256 source fingerprint matches the exact export inputs, and surfaces stale/unverified gates, unresolved template tokens, generic-only font stacks, and external image references. A matching final quality report with introduced warnings yields `passed-with-warnings` and a `quality_introduced_warnings=<N>` receipt instead of a clean `passed` claim.
 - By default, a successful command also prints a compact receipt instead of requiring a report read: `[POSTFLIGHT] status=<...> quality_gate=<...> slides=<N> warning_categories=<N>`, followed by one compact line per warning category and the `[PPTX]` / `[REPORT]` paths. Resource-warning lines carry counts; a non-passing quality gate carries its status. Routine agents use this receipt and do not load either complete validation JSON into model context. Full reports remain cold audit artifacts; failure investigation and explicit audits extract only the required fields. `--quiet` keeps suppressing successful-run output.
 - Before publishing structured template output, export reopens the temporary PPTX and validates the Slide → Layout → Master graph and registrations, Layout identity, placeholder identity, reusable bounds, and prompt/level-one sizes. A mismatch aborts publication. Flat release instead validates its single referenced Master/Layout shell and exact date/footer/slide-number hook roster before packaging.
@@ -1539,7 +1647,9 @@ The import-only normalization and transparency boundary are owned by
 
 ```bash
 python3 scripts/pptx_delivery_check.py deck.pptx
-python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf --odp deck.odp \
+python3 scripts/pptx_delivery_check.py deck.pptx --json \
+  --source-report validation/preview/draft.report.json \
+  --pdf deck.pdf --odp deck.odp \
   --receipt-out validation/preview/delivery_receipt.json
 ```
 
@@ -1570,6 +1680,15 @@ the audit or if the target collides with an input or symlink).
   Embedded XLSX links must resolve. Classic string and number caches must match
   stored worksheet values in single-cell, row or column A1 ranges (absolute
   numeric tolerance `1e-6`). The checker does not recalculate formulas.
+- Optional `--source-report <export.report.json>` (automatically passed by
+  `project_manager.py quick-verify` and `svg_to_pptx.py --publish-draft` when
+  `validation/preview/draft.report.json` is present) reconciles emitted native
+  Classic charts, ChartEx charts, and native tables in the finished `.pptx`
+  against the exporter's recorded `native_expectations` — independently
+  comparing source data against both chart XML caches and embedded XLSX
+  workbooks (`rel_tol=1e-6`, `abs_tol=1e-6`), plus table dimensions, merge
+  topology, and normalized cell text. Records `source_report_sha256` in
+  `--receipt-out` when provided.
 - Optional `--pdf` checks an existing render for page count, U+FFFD, words
   more than 3 pt outside a page and missing extractable slide text. It compares
   static runs in slide order after Unicode normalization, ignoring whitespace,
@@ -1578,10 +1697,14 @@ the audit or if the target collides with an input or symlink).
   Adjacent lines splitting one no-wrap figure or its short unit can trigger
   `pdf_figure_wrap`. Inspect the pages and samples in `quick-verify`'s
   `delivery.wraps` against the render. Intentional breaks are excluded.
-  Missing PyMuPDF skips PDF checks with a warning.
+  Missing text remains blocking. For translucent text with positive letter
+  spacing, inspect the rendered line for clipping even if the full text is
+  present in the slide XML. Missing PyMuPDF skips PDF checks with a warning.
 - Optional `--odp` inspects an Impress round-trip `.odp` (`content.xml`, stdlib
   only) for page count alignment, dropped per-slide transitions or animations
-  (`odp_transition_dropped` / `odp_animation_dropped`), and severe effect-count
+  (`odp_transition_dropped` / `odp_animation_dropped`), valid Office 2010+
+  `mc:AlternateContent` extension transitions dropped by LibreOffice
+  (`odp_extension_transition_unpreviewed` advisory), and severe effect-count
   reduction (`odp_animation_count_reduced` advisory).
 
 ## `pptx_preview.py`
@@ -1590,7 +1713,7 @@ Render a finished `.pptx` into a review bundle using an isolated temporary
 LibreOffice profile (`-env:UserInstallation=...`, safe under concurrent runs).
 
 ```bash
-python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--json]
+python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--office-diff [REF_DIR]] [--json]
 ```
 
 - Converts to PDF (adding per-slide TOC bookmarks from PPTX slide titles when
@@ -1603,24 +1726,50 @@ python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150]
   pruned automatically after rendering succeeds.
 - Optional `--odp [PATH]` also exports an Impress `.odp` for
   `pptx_delivery_check.py --odp`. `--json` prints compact paths and counts.
+- Optional `--office-diff [REF_DIR]` runs `powerpoint_diff.py` against `REF_DIR`
+  (or project `.preview/` / current LibreOffice `png/` when omitted) using
+  desktop PowerPoint on Windows to produce advisory difference heatmaps in
+  `<out-dir>/office_diff/`. On non-Windows hosts or when desktop PowerPoint is
+  absent, it records `office_diff.status: "skipped_no_powerpoint"` without
+  failing the preview. Standalone `python3 scripts/powerpoint_diff.py <pptx>
+  --reference-dir <dir> [--actual-dir <dir>] [--out-dir <dir>] [--json]` also
+  supports cross-platform PNG directory comparison without PowerPoint.
 
 ## `visual_review.py`
 
 Pure render-and-validate tool for the [`visual-review`](../../workflows/stages/visual-review.md) stage; it never edits SVGs and reads no rubric rule.
 
 ```bash
-python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--contact-sheet [PATH]] [--server-url http://127.0.0.1:<P>]
+python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--contact-sheet [PATH]] [--diagnostics] [--server-url http://127.0.0.1:<P>]
 ```
 
 - Optional `--contact-sheet [PATH]` combines successful slide PNGs into one
   framed, aspect-preserving overview grid (`<project>/.preview/contact_sheet.png`
   when `PATH` is omitted) and records `contact_sheet` in the JSON summary.
+- Optional `--diagnostics` samples rendered `<text>` bounds against a text-free
+  background capture for advisory `low_local_contrast` (15th-percentile WCAG
+  contrast) and `text_canvas_overflow` findings, plus `<image>` effective pixel
+  density (`image_upscaled`). Findings are strictly advisory in
+  `visual_diagnostics` and never fail a saved render.
 
 - Requires `playwright` plus chromium and a running live-preview server for the same project; without `--server-url` it discovers the port from `<project>/live_preview/lock.json`, and in either case validates `/api/health` against the target project and rejects a server for another project.
 - Output PNG matches the live-preview browser (inlined `<use data-icon>`, resolved `<image href>`); the root SVG `viewBox` is the canvas source of truth, and each successful page record carries `view_box`, `width` / `height`, and raster `png_width` / `png_height`; output dimensions equal that record's raster size. A record with `"all_background": true` rendered to a blank surface.
 - Pillow flags nearly uniform renders (over 98.5% within 8 levels of the median in every RGB channel) and extreme saturation (channel spread ≥200 on over 55% of pixels). Sparse, high-contrast lettering can clear a blank-page match. The new warnings never set `all_background`, change `ok` or exit status, or block export. Only affected pages get `pixel_warnings` and one `[WARN]` line on stderr.
 - Renders are serialized by `<project>/.preview/.render.lock`, so concurrent invocation is safe.
 - Exit codes: `0` all requested pages rendered; `2` live-preview server unreachable or serving a different project; `3` playwright/chromium missing or unable to launch; `4` page-level render failure (details on stderr, partial output on disk).
+
+## `deck_rhythm.py`
+
+Read-only advisory review of a deck's title progression, per-slide framing/carrier rhythm, and consecutive body-layout similarity.
+
+```bash
+python3 scripts/deck_rhythm.py <project_or_svg_dir> [--preview-dir <dir>] [--with-preview] [--json]
+```
+
+- Automatically detects and strips running chrome (shared top headers, footers, page numbers across `>= 50%` of content slides) before scoring body composition similarity, so shared brand headers never trigger false layout-repetition runs.
+- Reuses `svg_quality/frame_density.py` for per-slide and deck-wide framing metrics without duplicating box counters.
+- With `--with-preview` or `--preview-dir <dir>` (when Pillow is installed), blends SVG spatial occupancy cosine similarity with chrome-cropped preview PNG edge correlation; works offline with stdlib only when previews or Pillow are absent.
+- Strictly advisory: consecutive similar content runs are reported for author judgment with zero composition quotas and exit code `0` for valid SVG rosters.
 
 ## `total_md_split.py`
 
@@ -1685,7 +1834,7 @@ existing fixed advances for monospaced faces.
 - `measure` prints one `width<TAB>text` line per input, or a JSON array with
   `--json`.
 - `wrap` prints greedy word- or CJK-cluster-wrapped SVG text content; a CJK
-  line breaks after clause punctuation (`，。；：`) when that keeps at least
+  line breaks after clause punctuation (U+FF0C, U+3002, U+FF1B, U+FF1A) when that keeps at least
   three quarters of the greedy line, otherwise at the greedy limit. `--y`
   includes the outer `<text>` element, and `--json` prints line metrics.
 - `box` prints a `data-pptx-bounds` attribute plus numeric `top` and `bottom`, or
@@ -1759,7 +1908,7 @@ object to stdout regardless of `--json`. It includes `stage`, `status`, `ok`,
 `mechanical_fix_cmd` (null if unavailable), non-blocking `typography`
 distribution telemetry (`total_visible_chars`, `p10_pt`, `p50_pt`, `p90_pt`,
 `pct_below_11pt`, `pct_below_12pt`, `smallest_slides`, `densest_slides`, `by_category`), and
-aggregate `carriers` (maps omit zero counts). `blocking` lists `file`, `rule`,
+aggregate `carriers` (maps omit zero counts except [framing page counts](#framing-telemetry)). `blocking` lists `file`, `rule`,
 `message`, `fix_hint` and `count` per distinct error (`[]` on success).
 
 `by_category` reports visible character share (`pct_chars`) and median point
@@ -1817,29 +1966,49 @@ The contrast advisory includes opaque decorative plates under text. For filled p
 
 `production_copy` is a non-blocking review of visible copy during canonical authoring. It samples possible editing, speaker and image placement directions in Chinese or English. Confirm that the audience needs the line. Preserve mandated wording, qualifications, source credits and meaningful explanations of editing features.
 
-`cjk_orphan_wrap` also checks a two-line cover title set at 48 px or larger on a 720 px high canvas, scaled by canvas height. Inspect a lone final Han character after four or more characters. Intentional line breaks remain editable.
+The composer and `text_measure.py` try to avoid leaving one or two Han characters on a final line. They can move whole characters across the last automatic break if both lines still fit and the first retains at least 75% of its width. Explicit breaks stay in place. `cjk_orphan_wrap` also checks a two-line cover title set at 48 px or larger on a 720 px high canvas, scaled by canvas height. Inspect a lone final Han character after four or more characters.
+
+`map_callout` reviews opaque circular markers over registered `geo_map.py` images. It flags a pin over earlier text, a pin centered inside another marker and a standalone leader ending more than one local em from all text. Concentric fills and pin-to-pin routes are allowed. Verify the intended location visually.
+
+`shared_slide_jump` flags multiple numbered labels inside a single linked group during canonical authoring. Check the intended destination of each label. A common destination can be intentional.
 
 `image_stretch` flags a measured aspect change above 2% on visible local raster images with explicit stretching during canonical authoring. For a crop it compares the selected source area with the displayed frame. Use cover for a filled window, contain for a whole original, or `photo_view` for an intact detail. This warning is independent of file-size advice and existing no-crop checks.
 
 `image_over_text` flags a visible line where a later raster picture appears to obscure a continuous part of the text. The check samples the transformed raster, including letterboxing, slice crops and nested viewports with a single source contour. It skips masks, other clips, filters and rotated text. Inspect the preview and move the label or place it above the picture.
 
 `dangling_accent_bar` reports a vertical accent extending at least 32 px
-and 22% of its height below adjacent content. `top_heavy_box_content`
-compares visible top and bottom padding in simple text panels. Both are
-advisory and estimate the ink bottom at 0.10 em below the baseline.
-Use `g.text(..., valign="middle", container=box)` for a label or measure the
-stack with `s.measure_text(...)` before sizing the plate or accent.
+and 22% of its height below adjacent content. `misaligned_accent_bar`
+compares the centers of a local stripe and an adjacent text stack of comparable
+height in the same group. It flags offsets of at least 0.35 em and skips
+panel edges and ambiguous dividers. `top_heavy_box_content` compares top and
+bottom padding in simple panels. These advisories estimate ink down to 0.10 em
+below the baseline. Use `g.accent_bar` for a variable stripe or center text
+with `valign="middle"` in a fixed band.
+
+`crowded_text_blocks` checks matching left edges within one group when at least
+one block has multiple lines. It reports gaps within the reserved descent or paragraph
+breaks adding at most that much space over the tighter internal line spacing
+of two same-size multiline blocks. Inspect the measured gap and start the next
+paragraph from the previous block's returned bottom plus a deliberate gap.
+
+`table_column_alignment` advises on mixed alignment within a native table
+body column during canonical authoring. It resolves cell and paragraph
+styles, skipping header rows, empty cells and multi-column spans. Rebuild
+the affected table from its source. A fresh export alone preserves the
+existing explicit alignment.
 
 `crowded_sibling_panels` reports the tightest gap and both panel IDs once per
 slide. On a 1280 × 720 canvas, one gap up to 8 px or two distinct gaps below
 12 px trigger the advisory. Thresholds scale with the canvas. Gaps of 1 px or
-less count as joined edges. Panels must overlap by at least 40% of the shorter
+less between painted panels count as joined edges. Panels must overlap by at least 40% of the shorter
 edge on the other axis. The check measures independent visible rectangles
-and native chart/table frames. It skips nested details, counts shared seams
+and native chart/table frames. For unframed top-level groups with at least
+two lines, it measures the closest facing text blocks and horizontal rules.
+It skips nested details, counts shared seams
 once and ignores gaps between anonymous marks in a single group with alt text.
 Review outer spacing before reducing type or padding. In `quick-verify`,
-`text_container_overflow` has first priority, followed by `image_over_text`,
-`crowded_sibling_panels`, `near_axis_slanted_line`, and `rule_crosses_text`.
+`text_container_overflow` has first priority, followed by image occlusion
+and stretching, spacing and alignment, then line geometry.
 These warnings allow export.
 
 `near_axis_slanted_line` warns once per slide when a standalone non-marker
@@ -1890,6 +2059,54 @@ It validates those paths dynamically against the locked registry and does not
 require an import-style carrier, preview wrapper, fingerprint, or a separate
 source-payload opt-in marker. Exact syntax remains owned by the linked
 standards rather than this pipeline overview.
+
+### Framing telemetry
+
+[`frame_density.py`](../svg_quality/frame_density.py) reports observations only.
+The counts never create warnings, errors, quotas or scores and have no effect on
+exit status. Each page's `files[].info.carrier_receipt.framing` records the
+following measurements in slide coordinates. Static `<use>` instances count at
+their expanded positions. Text needs at least one painted run. Fully off-canvas
+Morph staging groups are excluded.
+
+- `page_role` reads root `data-pptx-page-role` and defaults to the empty string.
+- `top_header_y` is the transformed baseline of a visible, nonempty `<text>`
+  with effective `font-size` ≥24 px and its anchor in the top quarter of the
+  canvas. Largest font wins, then smallest transformed y, then smallest x.
+  A page without a candidate returns `null`.
+- `non_rect_visual` is true for an applied circle, ellipse, polygon, path or
+  rounded-rectangle clip, a Boolean declaration or expanded Boolean group,
+  or any edge-bleed photo. A painted `circle`, `ellipse`, `polygon` or `path`
+  outside page framing and preset previews also qualifies when its transformed
+  bounding box spans at least 8% of the shorter canvas side on either axis.
+  Measurements skip hidden content, unused definitions and native replacement
+  subtrees, including legacy `data-pptx-native`.
+
+The deck's `carrier_receipt.framing`, the terminal `[CARRIERS]` line and the
+checker's JSON `carriers.framing` summarize the checked pages, including
+partial runs.
+
+| Field | Count |
+|---|---|
+| `content_pages` | All pages except roles `cover`, `closing` and `section`. The distinct role `ending` and pages without a role count here. |
+| `shared_top_header_pages` | Largest set of content-page baselines within ±14 px of a common center. A sorted sliding window spans at most 28 px, including both endpoints. The count is zero when fewer than two pages match. |
+| `non_rect_visual_pages` | Pages with `non_rect_visual` across all roles. A page counts once regardless of how many elements qualify. |
+
+Panel metrics include `content_panels`, `stroked_panels`, `stroked_per_slide`,
+`nested_panels` and `enclosed_text_pct`. They use preset `data-pptx-frame`,
+exclude full-canvas backgrounds and count connector targets, linked panels and
+explicitly supplied trigger groups separately as `functional_frames`.
+`repeated_panel_groups` uses connected components of similarly sized panels,
+and `repeated_panel_pages` lists the affected pages. `shared_rules` requires
+visible strokes. `edge_bleed_photos` projects nested image crops into their outer
+viewports, intersects clip bounds and counts photos reaching within 2 px of
+a canvas edge.
+
+`quick-verify --json` includes the three page counts in `checker.framing`
+when space permits. To stay below 2,400 UTF-8 bytes including the newline,
+it trims repeated-panel filenames and then drops the whole framing summary
+before trimming warnings, `postflight`, `contact_sheet`, `draft_pptx` or
+`publish_command`. The full quality report retains these observations.
 
 ## `svg_position_calculator.py`
 
