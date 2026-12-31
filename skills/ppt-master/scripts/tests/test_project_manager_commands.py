@@ -70,8 +70,8 @@ class ProjectCommandsTests(unittest.TestCase):
             stages = {
                 "strategy": {"project_manager.py"},
                 "assets": {"image_search.py"},
-                "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_components.py",
-                           "svg_quality_checker.py"},
+                "author": {"svg_editor/server.py", "data_visual_svg.py", "diagram_fragment_svg.py",
+                           "svg_components.py", "svg_quality_checker.py"},
                 "finalize": {"animation_config.py", "project_manager.py", "finalize_svg.py",
                              "svg_to_pptx.py", "pptx_delivery_check.py"},
             }
@@ -146,6 +146,13 @@ class ProjectCommandsTests(unittest.TestCase):
                             self.assertEqual(data_visual_svg.main(argv), 0)
                         self.assertEqual(json.loads(receipt.getvalue())["ok"], 1)
                     self.assertEqual(argv, ["batch", "--input", "-", "--check-only"])
+                elif name == "server.py" and Path(script).parent.name == "svg_editor":
+                    from svg_editor import server as editor_server
+
+                    parsed_editor = editor_server.build_parser().parse_args(argv)
+                    self.assertEqual(parsed_editor.project_dir, root)
+                    self.assertTrue(parsed_editor.live)
+                    self.assertTrue(parsed_editor.daemon)
                 elif name == "svg_quality_checker.py":
                     self.assertEqual(argv, [root, "--canonical-authoring", "--stage", "final", "--receipt", "json"])
                 elif name in {"svg_to_pptx.py", "finalize_svg.py"}:
@@ -173,6 +180,63 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
             report = json.loads(self._run("page-context-report", project))
             self.assertEqual(report["project"], project.name)
+
+            # Optional capability advisories (e.g. missing flask) surface on init stderr without blocking.
+            import preflight
+
+            advisory_report = preflight.PreflightReport(
+                profile="quick",
+                python_executable=sys.executable,
+                python_version="3.14.0",
+                advisory=[
+                    preflight.DependencyIssue(
+                        package="flask",
+                        required_version=">=3.0.0",
+                        installed_version=None,
+                        reason="module 'flask' not installed",
+                        required_by=("quick",),
+                        note="Live Preview, Confirm UI, and Spec Review servers",
+                    )
+                ],
+            )
+            adv_out, adv_err = io.StringIO(), io.StringIO()
+            with patch.object(preflight, "check_environment", return_value=advisory_report), \
+                    redirect_stdout(adv_out), redirect_stderr(adv_err):
+                rc = project_manager.main(["init", "advisory_demo", "--dir", tmp, "--quick-generate"])
+            self.assertEqual(rc, 0, adv_out.getvalue() + adv_err.getvalue())
+            self.assertIn("Optional capability unavailable: flask", adv_err.getvalue())
+
+    def test_verify_alias_and_mode_flags_are_in_executable_arguments(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deck's #1 ") as tmp:
+            quick = Path(tmp) / "quick_20261218"
+            guided = Path(tmp) / "guided_20261218"
+            self._run("init", quick.name, "--dir", tmp, "--quick-generate")
+            self._run("init", guided.name, "--dir", tmp)
+
+            def check_commands(project, is_quick):
+                finalize = self._run("next-commands", project, "--stage", "finalize")
+                self.assertEqual(self._run("next-commands", project, "--stage", "verify"), finalize)
+                self.assertEqual("finalize_svg.py" in finalize, not is_quick)
+                self.assertEqual("manual Quick Mode export" in finalize, is_quick)
+                output = self._run("next-commands", project, "--stage", "author") + finalize
+                commands = [shlex.split(line, comments=True) for line in output.splitlines()]
+                for script in ("svg_quality_checker.py", "svg_to_pptx.py"):
+                    argv, = [row[2:] for row in commands if Path(row[1]).name == script]
+                    self.assertEqual(argv[0], project.resolve().as_posix())
+                    self.assertEqual(argv.count("--quick-generate"), int(is_quick))
+                verify, = [row[2:] for row in commands if row[2] == "quick-verify"]
+                parsed = project_manager.build_parser().parse_args(verify)
+                self.assertEqual(parsed.mode, "quick" if is_quick else "auto")
+                self.assertTrue(parsed.json)
+
+            check_commands(guided, False)
+            check_commands(quick, True)
+            (quick / "README.md").touch()
+            check_commands(quick, True)
+            (quick / "design_spec.md").touch()
+            check_commands(quick, False)
+            (quick / "design_spec.md").rename(quick / "spec_lock.md")
+            check_commands(quick, False)
 
     def test_quick_batch_and_error_help_use_current_conventions(self) -> None:
         from batch_validate import BatchValidator

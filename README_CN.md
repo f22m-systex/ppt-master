@@ -26,7 +26,7 @@
 
 ## ❤️ 赞助
 
-本项目由 <a href="https://www.kimi.com/code/?aff=ppt-master">Kimi</a>、<a href="https://www.packyapi.ai/register?aff=ppt-master">PackyCode</a>、<a href="https://apikey.fan/register?aff=PPT-MASTER">APIKEY.FAN</a>、<a href="https://runapi.site/register?aff=WMLJ">RunAPI</a> 等赞助方支持，得以持续免费开源。
+本项目由 <a href="https://www.kimi.com/code/?aff=ppt-master">Kimi</a>、<a href="https://www.packyapi.ai/register?aff=ppt-master">PackyCode</a>、<a href="https://apikey.fan/register?aff=PPT-MASTER">APIKEY.FAN</a>、<a href="https://runapi.site/register?aff=WMLJ">RunAPI</a>、<a href="https://www.deskbuff.cn/?channel=9190">暴喵 AI 管家</a> 等赞助方支持，得以持续免费开源。
 
 > **[想出现在这里？](SPONSORING_CN.md)**
 
@@ -56,6 +56,10 @@
     <td width="180"><a href="https://runapi.site/register?aff=WMLJ"><img src="docs/assets/sponsors/runapi.png" alt="RunAPI" width="150"></a></td>
     <td>感谢 RunAPI 赞助了本项目！RunAPI 是一个高效稳定的 API 平台，一个 API Key 即可访问 OpenAI、Claude、Gemini、DeepSeek、Grok 等 150+ 主流模型，价格低至官方原价的 <strong>1 折</strong>，极其稳定，可无缝兼容 Claude Code 等工具。RunAPI 为 PPT Master 用户提供专属福利：通过<a href="https://runapi.site/register?aff=WMLJ">本项目专属链接</a>注册并联系管理员，即可领取 <strong>￥7 的免费额度</strong>。</td>
   </tr>
+  <tr>
+    <td width="180"><a href="https://www.deskbuff.cn/?channel=9190"><img src="docs/assets/sponsors/baomiao.png" alt="暴喵 AI 管家" width="150"></a></td>
+    <td>想用 PPT Master 又怕折腾环境或连不上？暴喵 AI 管家（<a href="https://www.deskbuff.cn/?channel=9190">deskbuff.cn</a>）一键装好 PPT Master Skill 与环境，主流 Agent 稳定直连、开箱即用，搭配精选插件与国产大模型通道，一键开跑。<blockquote>专属福利：登录输兑换码 【PPTM】，免费领会员 + API 积分（抵扣 token），零成本出你的第一份 AI PPT！</blockquote></td>
+  </tr>
 </table>
 
 </details>
@@ -73,36 +77,36 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>敦煌壁画艺术</b> — 按洞窟编号看壁画，配有 4 张 Excel 图表和 1 张保护数据表</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>敦煌壁画艺术</b> — 波浪形雕塑封面、4 张原生 Excel 图表与 108 组对象动画</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>包豪斯百年设计史</b> — 国际构成主义网格：红黄蓝黑几何视觉与历史建筑图</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>包豪斯百年设计史</b> — 弧形建筑画框、2 张原生 Excel 图表与 1 张设计脉络原生表</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="超导量子工程蓝图（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>超导量子工程蓝图</b> — 深海蓝工程图纸：全矢量制冷机结构图与原生 Excel 图表</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="超导量子工程蓝图（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>超导量子工程蓝图</b> — 深海蓝工程图纸：五级稀释制冷机架构与 2 张原生 Excel 图表</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>独立游戏像素发布会</b> — 可编辑像素场景、5 张 Excel 图表和 2 张原生表格</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>GLP-1 医药投研报告</b> — 4 张原生 Excel 图表（含瀑布与研发漏斗）及 1 张原生表格</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>GLP-1 医药投研报告</b> — 机构研报范式：原生漏斗结构、Excel 数据图表与表格</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>独立游戏像素发布会</b> — 像素港湾路演，内置 6 张原生 Excel 图表</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>江南园林与宋代山水</b> — 用实景摄影和示意图讲解山水画的三远法</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>江南园林与宋代山水</b> — 水墨长卷美学，配 3 张原生 Excel 图表与 1 张名园原生表</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <strong>以上 6 套均由 DeepSeek-Flash 在 Qoder CLI 中生成，含首次生成与独立复测选稿。</strong>画廊提供每套的提示词、原始材料及积分记录。<br/>
+  <strong>以上 6 套均由 DeepSeek-Flash 在 Qoder CLI 中基于 PPT Master v8.4.0（默认快速模式）用同一句零引导提示词生成。</strong>画廊提供每套的提示词、原始材料及积分记录。<br/>
   <sub>下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实原生编辑深度最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>查看全部 10 套 DeepSeek-Flash 专项实测（含提示词与积分消耗）→</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">全部在线示例</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
 </p>
 
@@ -245,6 +249,8 @@ PPT Master 在**任何具备 agent 能力**（可读写文件、执行命令、�
 
 **🔀 手上有多个渠道？** 拿到多家的 API Key 后，[cc-switch](https://github.com/farion1231/cc-switch)（跨平台桌面应用）可以一键切换 Claude Code、Codex、Gemini CLI 等工具的 API 供应商，免去手动改配置。
 
+不想折腾环境或连不上？服务合作伙伴 [暴喵 AI 管家](https://www.deskbuff.cn/?channel=9190) 支持一键装好主流 Agent、环境与 PPT Master Skill，输码 【PPTM】 领免费福利（详见页首赞助区）。
+
 ### 3. 配置项目
 
 **方式 A — Git clone**（推荐；需先安装 [Git](https://git-scm.com/downloads)）：首选这种方式，因为 clone 可以随时拉取最新版本。
@@ -373,7 +379,7 @@ API Key 统一放在 `.env`（clone 用 `cp .env.example .env`；skill marketpla
 
 固定版本、许可证、署名、兼容层与商标边界详见[第三方图标说明](./skills/ppt-master/templates/icons/THIRD_PARTY_NOTICES.md)。
 
-可选的 PDF 转换器依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)，其许可证为 AGPL-3.0 而非 MIT，仅处理 PDF 源时才需要安装。若要连同依赖一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
+可选的 PDF 能力（`pdf_to_md.py`、`pptx_delivery_check.py --pdf`，以及缺少 `pdftoppm` 时的 PDF 预览回退渲染）依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)，其许可证为 AGPL-3.0 而非 MIT，不使用这些 PDF 能力时可跳过安装。若要连同依赖一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
 
 ## 相关工具
 
@@ -413,6 +419,8 @@ PPT Master 目前主要由我开发维护。每个新模板、Bug 修复、文�
 <a href="https://apikey.fan/register?aff=PPT-MASTER"><img src="docs/assets/sponsors/apikey-fan.png" alt="APIKEY.FAN" height="40" /></a>
 &nbsp;
 <a href="https://runapi.site/register?aff=WMLJ"><img src="docs/assets/sponsors/runapi.png" alt="RunAPI" height="40" /></a>
+&nbsp;
+<a href="https://www.deskbuff.cn/?channel=9190"><img src="docs/assets/sponsors/baomiao.png" alt="暴喵 AI 管家" height="40" /></a>
 &nbsp;
 <a href="https://m.do.co/c/547f129aabe1"><img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/PoweredByDO/DO_Powered_by_Badge_blue.svg" alt="Powered by DigitalOcean" height="40" /></a>
 

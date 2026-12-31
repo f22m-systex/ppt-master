@@ -33,6 +33,9 @@ from svg_write_guard import reject_svg_symlinks
 
 from .checker import SVGQualityChecker
 
+_KEEP_ZERO_TOTALS = frozenset({"icons", "preset_shapes"})
+_KEEP_ZERO_NATIVE_OBJECTS = frozenset({"chart", "table"})
+
 
 def _first_page_target(target: str) -> str:
     """Resolve a project/directory target to its first authored SVG page."""
@@ -194,10 +197,18 @@ def _compact_receipt(
     carriers = {}
     for key, value in report["carrier_receipt"].items():
         if isinstance(value, dict):
-            # Keep zero page counts visible at the early composition review.
+            # Keep zero page counts and key capability totals visible at composition review.
             value = {
                 name: count for name, count in value.items()
-                if count or (key == "framing" and name.endswith("_pages") and isinstance(count, int))
+                if count or (
+                    isinstance(count, int)
+                    and not isinstance(count, bool)
+                    and (
+                        (key == "framing" and name.endswith("_pages"))
+                        or (key == "totals" and name in _KEEP_ZERO_TOTALS)
+                        or (key == "native_objects" and name in _KEEP_ZERO_NATIVE_OBJECTS)
+                    )
+                )
             }
         if value is not None:
             carriers[key] = value
@@ -252,7 +263,8 @@ def print_usage() -> None:
     print("  --page <basename|path>         Required with --stage page; must resolve under")
     print("                                  the target project's svg_output/ directory.")
     print("  --json                         Write the JSON report and keep the default text summary")
-    print("  --receipt {text,json}          JSON writes the report and prints only one compact JSON object")
+    print("  --receipt {text,json}          --receipt json prints only a compact receipt with report_path.")
+    print("                                  Read diagnostics from the full JSON report at report_path.")
     print("  --fix-mechanical               Compact safe inherited styles in place before checking")
     print("                                  the selected authored SVGs. Never adjust layout or data.")
     print("  --slot-capacity-report         With --template-mode: print advisory slot JSON only")

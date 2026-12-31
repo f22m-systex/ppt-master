@@ -91,7 +91,7 @@ User Input (PDF/DOCX/XLSX/PPTX/URL/Markdown/topic text)
 [External Asset Prep] (conditional — only when upfront AI generation, web search, or slicing is needed)
     ↓
 [Executor]
-    ├── Live preview starts only when explicitly requested
+    ├── Live preview starts by default before P01 on local interactive runs (Quick & Guided)
     ├── Author P01 through P05 → expand pending declarations → svg_quality_checker.py --canonical-authoring --stage early --receipt json (seven or more slides)
     ├── Fix blocking errors and carry resolved method rules into remaining pages continuously → svg_output/
     ├── [Speaker notes & custom animations, conditional] author notes/total.md and animations.json before verification
@@ -187,7 +187,7 @@ Use this table before reasoning about implementation details. Most failed runs s
 | User wants a reusable template workspace from one or more PPTX/SVG files, images/PDFs, documents/websites, brand assets, direct text, or a mixed reference bundle | Create Template (`create-template`) | the fixed entry reads every applicable evidence channel, dispatches one Create Brand, Create Style, Create Layout, or Create Deck child workflow, then returns a workspace root for direct use in Quick Mode or selection in Guided Mode; structured children may export a review PPTX |
 | Guided Mode reaches planning; an exact current-contract workspace root or current Create Template handoff may already be present | Generate PPTX Stage 1 | Step 3 prepares candidates without interaction; Stage 1 confirms communication plus free design/template use together; ordinary requests default to free design, explicit template intent or any root defaults to template mode, and only one root is preselected; selected workspaces are validated and installed before Stage 2 |
 | User asks to tune object-level animation order/effect/timing on a Generate project | Generate PPTX + `customize-animations` stage | optional export policy via `animations.json` (existing-PPTX shell-preserving object animations use `edit-native-pptx` §4) |
-| User asks to preview, select, annotate, or re-export browser edits | Guided Mode + `live-preview` stage | annotations apply only at defined handoff points |
+| User asks to preview, select, annotate, or re-export browser edits | Active Generate mode + `live-preview` stage (outside Image to PPTX & Edit Native) | annotations apply only at defined handoff points; re-exports keep active route verification gates |
 
 The agent selects the route and mode silently. Only an ambiguous existing-deck request needs one clarification about the intended outcome. Edit Native PPTX preserves the native design, `beautify-pptx` keeps the wording, count and order while redesigning each slide, and ordinary Generate PPTX can rebuild the story. Both Generate paths default to Quick Mode. Explicit planning or review takes priority over speed. [Routing](../skills/ppt-master/workflows/routing.md) defines the Guided Mode triggers.
 
